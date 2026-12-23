@@ -1,4 +1,4 @@
-import { Board, FILTER, isBoard, copy, same, equal, KbError, PER_LAYER } from "./protocol.js";
+import { Board, FILTER, DONGLE, isBoard, isDongle, copy, same, equal, KbError, PER_LAYER } from "./protocol.js";
 import { KEYS, GROUPS, MODS, layerCodes, split, join, isPlain, label, factory, macrosIn, macrosOut } from "./keys.js";
 import { TEXT, EFFECTS } from "./i18n.js";
 import { DemoDevice } from "./demo.js";
@@ -15,6 +15,9 @@ const say = (key, warn) => { message = [key, warn]; $("status").textContent = ke
 const dirty = () => !!want && (!same(have, want) || have.light.brightness !== want.light.brightness || !!macroError);
 const fail = (e) => { console.error(e); say(e instanceof KbError && TEXT.en[e.code] ? e.code : "err_lost", true); };
 
+const readyText = () => demo ? "demoOn" : isDongle(board.device) ? "readyDongle" : "ready";
+const first = (list) => list.find((d) => isBoard(d) && !isDongle(d)) || list.find(isBoard);   // the cable is faster
+
 // ---- connection -------------------------------------------------------------
 async function start(device, isDemo) {
   if (busy) return; busy = true; say("reading"); lock();
@@ -22,16 +25,16 @@ async function start(device, isDemo) {
     if (board) await board.close().catch(() => {});
     board = new Board(device); demo = isDemo;
     try { await board.open(); } catch { throw new KbError("err_open"); }
-    take(await board.readAll()); say(demo ? "demoOn" : "ready");
+    take(await board.readAll()); say(readyText());
     $("welcome").hidden = true; $("app").hidden = false;
-  } catch (e) { board?.close().catch(() => {}); board = null; gone(); fail(e); }
+  } catch (e) { board?.close().catch(() => {}); board = null; gone(); fail(e.code === "err_silent" && isDongle(device) ? new KbError("err_dongle") : e); }
   busy = false; draw();
 }
 function take(state) { have = state; want = copy(state); texts = macrosOut(state.macros, state.info.macros); macroError = null; }
 function gone() { have = want = null; $("welcome").hidden = false; $("app").hidden = true; }
 async function connect() {
-  let list; try { list = await navigator.hid.requestDevice({ filters: [FILTER] }); } catch { return; }
-  const d = list.find(isBoard); if (d) start(d, false); else if (!board) say("needCable", true);
+  let list; try { list = await navigator.hid.requestDevice({ filters: [FILTER, DONGLE] }); } catch { return; }
+  const d = first(list); if (d) start(d, false); else if (!board) say("needCable", true);
 }
 async function save() {
   if (busy || macroError || !dirty()) return; busy = true; say("saving"); lock();
@@ -44,7 +47,7 @@ async function discard() {
   try {
     for (const k of Object.keys(want.light)) if (!equal([].concat(want.light[k]), [].concat(have.light[k]))) await board.setLight(k, have.light[k]);
     for (const k of Object.keys(want.features)) if (want.features[k] !== have.features[k]) await board.setFeature(k, have.features[k]);
-    take(have); say(demo ? "demoOn" : "ready");
+    take(have); say(readyText());
   } catch (e) { fail(e); }
   busy = false; draw();
 }
@@ -56,6 +59,45 @@ async function live(kind, k, v) {
   try { while (pending.size) { const [id, [a, b, c]] = pending.entries().next().value; pending.delete(id); await (a === "light" ? board.setLight(b, c) : board.setFeature(b, c)); } }
   catch (e) { pending.clear(); fail(e); }
   sending = false;
+}
+
+// ---- drag and drop ----------------------------------------------------------
+// Pointer based, so the picture under the pointer is ours. A source has _drag (what it carries), a target has _drop(what) and maybe _ok(what).
+let drag = null, swallow = false;
+const source = (n, what) => { n._drag = what; n.classList.add("grab"); return n; };
+const target = (n, drop, ok) => { n._drop = drop; n._ok = ok; return n; };
+function targetAt(e, what) {
+  for (let n = document.elementFromPoint(e.clientX, e.clientY); n; n = n.parentElement) if (n._drop) return !n._ok || n._ok(what) ? n : null;
+  return null;
+}
+addEventListener("pointerdown", (e) => { const n = e.target.closest?.(".grab"); swallow = false; if (n && e.button === 0) drag = { n, what: n._drag, x: e.clientX, y: e.clientY, over: null, ghost: null }; });
+addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  if (!drag.ghost) {
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+    drag.ghost = h("div", { className: "ghost", textContent: drag.what.text }); document.body.append(drag.ghost); document.body.classList.add("dragging"); drag.n.classList.add("lifted");
+  }
+  e.preventDefault(); drag.ghost.style.translate = `${e.clientX}px ${e.clientY}px`;
+  const over = targetAt(e, drag.what);
+  if (over !== drag.over) { drag.over?.classList.remove("drop"); (drag.over = over)?.classList.add("drop"); }
+});
+function endDrag(drop) {
+  const d = drag; drag = null; if (!d?.ghost) return;
+  d.ghost.remove(); document.body.classList.remove("dragging"); d.n.classList.remove("lifted"); d.over?.classList.remove("drop");
+  swallow = true; setTimeout(() => { swallow = false; });           // the click that follows is part of the drag
+  if (drop && d.over && want && !busy) d.over._drop(d.what);
+}
+addEventListener("pointerup", () => endDrag(true)); addEventListener("pointercancel", () => endDrag(false));
+addEventListener("keydown", (e) => { if (e.key === "Escape" && drag?.ghost) { endDrag(false); swallow = true; } });
+addEventListener("click", (e) => { if (swallow) { swallow = false; e.stopPropagation(); e.preventDefault(); } }, true);
+
+const withMod = (code, bit) => { const s = split(code); return isPlain(s.base) && s.base < 0xe0 ? join({ base: s.base, mods: s.mods | bit, hold: "" }) : null; };
+// what: { at } = a key of the picture, { code } = a function of the list, { mod } = a modifier to add
+function dropOnKey(at, what) {
+  const to = layer * PER_LAYER + at; chosen = at;
+  if (what.at !== undefined) { const from = layer * PER_LAYER + what.at; [want.keys[from], want.keys[to]] = [want.keys[to], want.keys[from]]; }
+  else want.keys[to] = what.mod ? withMod(want.keys[to], what.mod) : what.code;
+  draw();
 }
 
 // ---- drawing ----------------------------------------------------------------
@@ -75,14 +117,16 @@ const layerName = (l) => l < 2 ? t("layer" + l) : t("layer_n", l);
 const index = () => layer * PER_LAYER + chosen;
 function drawBoard() {
   $("top").replaceChildren(h("div", { className: "seg", role: "group" }, Array.from({ length: want.info.layers }, (_, l) => h("button", { textContent: layerName(l), "aria-pressed": l === layer, onclick() { layer = l; draw(); } }))),
-    h("button", { className: "push", textContent: t("resetLayer"), onclick() { for (const k of KEYS) want.keys[layer * PER_LAYER + k.at] = factory(layer, k.at); draw(); } }));
+    target(h("div", { className: "bin", textContent: t("bin") }), (w) => { chosen = w.at; set(factory(layer, w.at)); }, (w) => w.at !== undefined),
+    h("button", { textContent: t("resetLayer"), onclick() { for (const k of KEYS) want.keys[layer * PER_LAYER + k.at] = factory(layer, k.at); draw(); } }));
   $("board").replaceChildren(...KEYS.map((k) => {
     const i = layer * PER_LAYER + k.at, c = want.keys[i], name = label(c, t);
     const under = c === 1 ? label(want.keys[k.at], t) : "";
     const b = h("button", { title: under ? `${name} ${under}` : name, "aria-pressed": k.at === chosen, onclick() { chosen = k.at; draw(); $("board").querySelector("[aria-pressed=true]")?.focus(); },
       className: "key" + (k.y ? "" : " r0") + (c === 1 ? " pass" : c !== factory(layer, k.at) ? " custom" : "") + (c !== have.keys[i] ? " changed" : "") },
       h("b", { textContent: under || name, className: (under || name).length > 5 ? "long" : "" }));
-    b.style.gridColumn = `${Math.round(k.x * 4) + 1}/span ${Math.round(k.w * 4)}`; b.style.gridRow = k.y + 1; return b;
+    b.style.gridColumn = `${Math.round(k.x * 4) + 1}/span ${Math.round(k.w * 4)}`; b.style.gridRow = k.y + 1;
+    return target(source(b, { at: k.at, text: under || name }), (w) => dropOnKey(k.at, w), (w) => w.at !== k.at && (!w.mod || withMod(c, w.mod) !== null));
   }));
 }
 const card = (...kids) => h("section", { className: "card" }, kids);
@@ -95,12 +139,12 @@ function keyPanel() {
     c === 0x7013 && h("p", { className: "help", textContent: t("nkroHelp") }),
     !KEYS.some((k) => { const v = want.keys[k.at]; return v === 0x5221 || v === 0x5261 || v === 0x5201 || split(v).hold === "l1"; }) && h("p", { className: "help warn", textContent: t("noFn") }),
     h("div", { className: "row" }, c !== f && h("button", { textContent: t("toFactory"), onclick: () => set(f) }), layer > 0 && c !== 1 && h("button", { textContent: t("same"), onclick: () => set(1) }), c !== 0 && h("button", { textContent: t("disable"), onclick: () => set(0) })),
-    plain && s.base < 0xe0 && [h("h3", { textContent: t("withMods") }), h("div", { className: "row" }, MODS.map(([bit, n]) => h("button", { className: "chip", textContent: n, "aria-pressed": !!(mods & bit), onclick: () => { const m = mods ^ bit; set(join({ base: s.base, mods: m && m | (right ? 16 : 0), hold: "" })); } }))),
+    plain && s.base < 0xe0 && [h("h3", { textContent: t("withMods") }), h("div", { className: "row" }, MODS.map(([bit, n]) => source(h("button", { className: "chip", textContent: n, "aria-pressed": !!(mods & bit), onclick: () => { const m = mods ^ bit; set(join({ base: s.base, mods: m && m | (right ? 16 : 0), hold: "" })); } }), { mod: bit, text: "+" + n }))),
       mods > 0 && h("label", { className: "sw" }, h("input", { type: "checkbox", checked: right, onchange: () => set(join({ base: s.base, mods: s.mods ^ 16, hold: "" })) }), h("span", { textContent: t("right") }))],
     plain && h("label", { className: "f" }, h("h3", { textContent: t("hold") }), choose([["", t("holdNone")], ...MODS.map(([b, n]) => ["m" + b, n]), ...Array.from({ length: want.info.layers - 1 }, (_, l) => ["l" + (l + 1), layerName(l + 1)])], s.hold, (v) => set(join({ base: s.base, mods: 0, hold: v }))), h("span", { className: "help", textContent: t("holdHelp") })));
   const codes = group === "layers" ? layerCodes(want.info.layers) : group === "macros" ? Array.from({ length: want.info.macros }, (_, i) => 0x7700 + i) : GROUPS[group];
-  return [left, card(h("div", { className: "tabs" }, [...Object.keys(GROUPS), "layers", "macros"].map((g) => h("button", { textContent: t("g_" + g), "aria-pressed": g === group, onclick() { group = g; draw(); } }))),
-    h("div", { className: "pal" + (["chars", "numpad"].includes(group) ? "" : " wide") }, codes.map((x) => h("button", { textContent: label(x, t), "aria-pressed": x === c, onclick: () => set(x) }))))];
+  return [left, card(h("p", { className: "help", textContent: t("dragHelp") }), h("div", { className: "tabs" }, [...Object.keys(GROUPS), "layers", "macros"].map((g) => h("button", { textContent: t("g_" + g), "aria-pressed": g === group, onclick() { group = g; draw(); } }))),
+    h("div", { className: "pal" + (["chars", "numpad"].includes(group) ? "" : " wide") }, codes.map((x) => source(h("button", { textContent: label(x, t), "aria-pressed": x === c, onclick: () => set(x) }), { code: x, text: label(x, t) }))))];
 }
 function choose(options, value, change) {
   if (!options.some(([v]) => v === value)) options = [...options, [value, String(value)]];
@@ -153,6 +197,6 @@ document.addEventListener("visibilitychange", async () => {
 if (navigator.hid) {
   navigator.hid.addEventListener("disconnect", (e) => { if (board?.device !== e.device) return; board = null; gone(); draw(); say("lost", true); });
   navigator.hid.addEventListener("connect", (e) => { if (!board && isBoard(e.device)) start(e.device, false); });
-  navigator.hid.getDevices().then((l) => { const d = l.find(isBoard); if (d) start(d, false); });
+  navigator.hid.getDevices().then((l) => { const d = first(l); if (d) start(d, false); });
 } else say("nohid", true);
 draw();

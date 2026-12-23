@@ -75,3 +75,4 @@ details{color:var(--dim)}pre{white-space:pre-wrap;font-size:13px}
 textarea{font:14px/1.5 ui-monospace,Consolas,monospace;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%;min-height:44px;resize:vertical;field-sizing:content}textarea[aria-invalid=true]{border-color:var(--changed)}
 .macro{display:grid;gap:4px}a{color:var(--accent)}#panel.one{grid-template-columns:minmax(0,1fr)}
 @media(max-width:820px){#board{gap:2px 1px;padding:5px}.key{font-size:9px;padding:2px}.key b.long{font-size:7.5px}}
+#top .bin{padding:5px 14px;margin-left:auto;border-radius:8px}

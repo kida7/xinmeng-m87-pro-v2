@@ -1,3 +1,6 @@
-firmware/
+/firmware/
+firmware-src/src/
+firmware-src/venv/
+*.bin
 node_modules/
 __pycache__/

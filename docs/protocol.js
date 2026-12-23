@@ -1,9 +1,12 @@
 // VIA protocol for the M87 Pro V2 running QMK. No DOM here, so Node can test it.
-export const FILTER = { vendorId: 0x0c45, productId: 0x8006, usagePage: 0xff60, usage: 0x61 };
+export const FILTER = { vendorId: 0x0c45, productId: 0x8006, usagePage: 0xff60, usage: 0x61 };   // USB cable
+export const DONGLE = { ...FILTER, vendorId: 0x05ac, productId: 0x024f };                          // 2.4G receiver
 export const ROWS = 6, COLS = 17, PER_LAYER = ROWS * COLS;
 const CHUNK = 28;
 export class KbError extends Error { constructor(code) { super(code); this.code = code; } }
-export const isBoard = (d) => d.vendorId === FILTER.vendorId && d.productId === FILTER.productId &&
+const is = (d, f) => d.vendorId === f.vendorId && d.productId === f.productId;
+export const isDongle = (d) => is(d, DONGLE);
+export const isBoard = (d) => (is(d, FILTER) || is(d, DONGLE)) &&
   d.collections.some((c) => c.usagePage === FILTER.usagePage && c.usage === FILTER.usage);
 export const equal = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
@@ -13,7 +16,7 @@ export const FEATURES = { keylight: 1, sidelight: 2, lightbar: 3, eco: 4, autosh
   socd: 8, socdMode: 9, socdAD: 10, socdWS: 11, socdLR: 12, socdUD: 13 };
 
 export class Board {
-  constructor(device, { timeout = 500, tries = 4 } = {}) {
+  constructor(device, { timeout = isDongle(device) ? 700 : 500, tries = isDongle(device) ? 6 : 4 } = {}) {
     Object.assign(this, { device, timeout, tries, waiting: null, queue: Promise.resolve() });
     this.onReport = (e) => {
       const d = new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength), w = this.waiting;
