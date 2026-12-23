@@ -16,7 +16,7 @@ export const FEATURES = { keylight: 1, sidelight: 2, lightbar: 3, eco: 4, autosh
   socd: 8, socdMode: 9, socdAD: 10, socdWS: 11, socdLR: 12, socdUD: 13 };
 
 export class Board {
-  constructor(device, { timeout = isDongle(device) ? 700 : 500, tries = isDongle(device) ? 6 : 4 } = {}) {
+  constructor(device, { timeout = isDongle(device) ? 150 : 500, tries = isDongle(device) ? 12 : 4 } = {}) {
     Object.assign(this, { device, timeout, tries, waiting: null, queue: Promise.resolve() });
     this.onReport = (e) => {
       const d = new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength), w = this.waiting;
