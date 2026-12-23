@@ -9,7 +9,8 @@
 - Vào chế độ nạp từ firmware gốc, KHÔNG cần tháo phím: SET_REPORT feature (`21 09 0300 0000`, 64 byte) tới giao diện 0 với `AA 42 89 5A FF 71 62 CC` (kiểu `hfd`). Phím hiện lại là `0C45:7040`. Windows khóa giao diện 0 nên gửi qua usbipd-win (`tools/enter_bootloader.py`). Gửi vào MI_02 thì không có tác dụng.
 - Đã nạp QMK v2.2.0 của qpneruy bằng sonixflasher 3.1.0, checksum 0x8b33 khớp. Checksum firmware gốc: 0x5f98 (không sao lưu được).
 - Sau khi nạp: VIA protocol 0x000D, 4 lớp, 16 macro (vùng nhớ 167 byte), đọc được bảng phím.
-- Chưa thử bằng tay: ma trận phím, đèn, 2.4G, Bluetooth, pin.
+- Người dùng đã gõ thử và báo chạy được, sau đó gặp lỗi Win + X (xem dưới).
+- Cài đặt qua dongle: firmware v2.2.0 chỉ nhận trạng thái, đèn khóa, pin và ACK từ CH582F, không có đường nhận lệnh cấu hình. Chưa biết CH582F có chuyển dữ liệu từ `FF60` của dongle qua UART hay không.
 
 Tham khảo: qpneruy/AttackShark-M87-QMK (GPL-2.0+), SonixQMK/SonixFlasherC, igordev96/AJAZZ-AK820-Pro-Driver (MIT), deddroid/ak820-rs (MIT), s0ng1v/Octans.
 

@@ -31,7 +31,7 @@ function take(state) { have = state; want = copy(state); texts = macrosOut(state
 function gone() { have = want = null; $("welcome").hidden = false; $("app").hidden = true; }
 async function connect() {
   let list; try { list = await navigator.hid.requestDevice({ filters: [FILTER] }); } catch { return; }
-  const d = list.find(isBoard); if (d) start(d, false);
+  const d = list.find(isBoard); if (d) start(d, false); else if (!board) say("needCable", true);
 }
 async function save() {
   if (busy || macroError || !dirty()) return; busy = true; say("saving"); lock();
