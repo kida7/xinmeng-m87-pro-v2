@@ -1,6 +1,7 @@
 import { Board, FILTER, DONGLE, isBoard, isDongle, copy, same, equal, KbError, PER_LAYER } from "./protocol.js";
 import { KEYS, GROUPS, MODS, layerCodes, split, join, isPlain, label, factory, macrosIn, macrosOut } from "./keys.js";
-import { TEXT, EFFECTS } from "./i18n.js";
+import { TEXT } from "./i18n.js";
+import { GROUPS as FX, OWN_COLORS, HEIGHT, paint } from "./effects.js";
 import { DemoDevice } from "./demo.js";
 
 const $ = (id) => document.getElementById(id);
@@ -109,7 +110,7 @@ function draw() {
   say(...message); lock(); bar(); if (!want) return;
   $("nav").replaceChildren(...["keys", "macros", "light", "features"].map((s) => h("button", { textContent: t(s), onclick() { section = s; draw(); }, ...(s === section ? { "aria-current": "page" } : {}) })));
   const keys = section === "keys"; $("board").hidden = $("top").hidden = !keys;
-  $("panel").className = section === "keys" ? "" : section === "macros" ? "one" : "even";
+  $("panel").className = section === "keys" ? "" : section === "macros" ? "one" : section === "light" ? "" : "even";
   if (keys) drawBoard();
   $("panel").replaceChildren(...{ keys: keyPanel, macros: macroPanel, light: lightPanel, features: featurePanel }[section]());
 }
@@ -170,12 +171,33 @@ function slider(name, value, min, max, change) {
 }
 const rgb = ([hue, sat]) => { const f = (n) => { const k = (n + hue / 255 * 6) % 6; return Math.round(255 * (1 - sat / 255 * Math.max(0, Math.min(k, 4 - k, 1)))); }; return "#" + [5, 3, 1].map((n) => f(n).toString(16).padStart(2, "0")).join(""); };
 const hsv = (s) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16)), v = Math.max(r, g, b), d = v - Math.min(r, g, b); if (!d) return [0, 0]; const x = v === r ? (g - b) / d + 6 : v === g ? (b - r) / d + 2 : (r - g) / d + 4; return [Math.round(x % 6 / 6 * 255), Math.round(d / v * 255)]; };
+const SWATCHES = [[0, 255], [14, 255], [28, 255], [43, 255], [85, 255], [120, 255], [142, 255], [170, 255], [191, 255], [213, 255], [234, 200], [0, 0]];
+let pictures = [];                                                      // [canvas, effect or null for the chosen one]
+function picture(effect, width) { const c = h("canvas", { width, height: Math.round(width * HEIGHT) }); c.setAttribute("aria-hidden", "true"); pictures.push([c, effect]); return c; }
+const still = matchMedia("(prefers-reduced-motion: reduce)"); let painted = 0;
+function animate(now) {
+  if (section !== "light" || !want || !pictures[0]?.[0].isConnected) { pictures = []; return; }
+  if (now - painted > 60) {                                             // about 15 pictures a second
+    painted = now; const t = still.matches ? 5000 : now;
+    for (const [c, e] of pictures) paint(c, want.light, t, e ?? want.light.effect, e === null ? .15 + .85 * want.light.brightness / 255 : 1);
+  }
+  requestAnimationFrame(animate);
+}
 function lightPanel() {
-  const l = want.light, on = l.effect > 0;
-  return [card(h("label", { className: "f" }, h("h3", { textContent: t("effect") }), choose(EFFECTS.map((n, i) => [i, i ? n : t("off")]), l.effect, (v) => { live("light", "effect", v); draw(); })),
-    on && slider(t("brightness"), l.brightness, 0, 255, (v) => live("light", "brightness", v)), on && slider(t("speed"), l.speed, 0, 255, (v) => live("light", "speed", v)),
-    on && h("label", { className: "f" }, h("h3", { textContent: t("color") }), h("input", { type: "color", value: rgb(l.color), oninput(e) { live("light", "color", hsv(e.target.value)); } }), h("span", { className: "help", textContent: t("colorHelp") }))),
-  card(h("h2", { textContent: t("zones") }), ["keylight", "sidelight", "lightbar"].map(toggle))];
+  const l = want.light, on = l.effect > 0, own = OWN_COLORS.includes(l.effect), pick = (c) => { live("light", "color", c); draw(); };
+  pictures = []; requestAnimationFrame(animate);
+  const hue = h("input", { type: "range", min: 0, max: 255, value: l.color[0], className: "hue", "aria-label": t("hue") }), sat = h("input", { type: "range", min: 0, max: 255, value: l.color[1], className: "sat", "aria-label": t("sat") });
+  const other = h("input", { type: "color", value: rgb(l.color), "aria-label": t("custom"), oninput() { const c = hsv(other.value); [hue.value, sat.value] = c; slide(); }, onchange: () => draw() });
+  const slide = () => { const c = [+hue.value, +sat.value]; sat.style.setProperty("--full", rgb([c[0], 255])); other.value = rgb(c); live("light", "color", c); };
+  hue.oninput = () => { if (+sat.value === 0) sat.value = 255; slide(); }; sat.oninput = slide; hue.onchange = sat.onchange = () => draw(); sat.style.setProperty("--full", rgb([l.color[0], 255]));
+  const tile = (e) => h("button", { className: "fx", "aria-pressed": e === l.effect, onclick() { live("light", "effect", e); draw(); } }, picture(e, 148), h("span", { textContent: TEXT[lang].fx[e] }));
+  return [h("div", { className: "stack" },
+    on && card(h("h2", { textContent: t("color") }), own ? h("p", { className: "help", textContent: t("ownColors") }) : [
+      h("div", { className: "row" }, SWATCHES.map((c) => { const b = h("button", { className: "swatch", title: rgb(c), "aria-label": rgb(c), "aria-pressed": equal(c, l.color), onclick: () => pick(c) }); b.style.background = rgb(c); return b; })),
+      h("label", { className: "f" }, h("span", { textContent: t("hue") }), hue), h("label", { className: "f" }, h("span", { textContent: t("sat") }), sat), h("label", { className: "row" }, other, h("span", { textContent: t("custom") }))],
+      slider(t("brightness"), l.brightness, 0, 255, (v) => live("light", "brightness", v)), l.effect !== 1 && slider(t("speed"), l.speed, 0, 255, (v) => live("light", "speed", v))),
+    card(h("h2", { textContent: t("zones") }), ["keylight", "sidelight", "lightbar"].map(toggle))),
+  card(h("div", { className: "stage" }, picture(null, 900)), Object.entries(FX).map(([g, list]) => [h("h3", { textContent: t("fx_" + g) }), h("div", { className: "fxs" }, list.map(tile))]), h("p", { className: "help", textContent: t("previewNote") }))];
 }
 const toggle = (k) => h("label", { className: "sw" }, h("input", { type: "checkbox", checked: !!want.features[k], onchange(e) { live("features", k, +e.target.checked); draw(); } }), h("span", { textContent: t("f_" + k) }));
 function featurePanel() {
