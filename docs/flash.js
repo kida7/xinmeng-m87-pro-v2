@@ -1,7 +1,8 @@
 // Writes the firmware through the Sonix ROM bootloader (0C45:7040). No DOM here, so Node can test it.
 // Protocol as in SonixQMK/SonixFlasherC: 64 byte feature reports, [command, AA, 55, 0, ...], the answer has FA FA FA FA at 4.
+import { isBoard } from "./protocol.js";
 export const BOOT = { vendorId: 0x0c45, productId: 0x7040 };
-export const FIRMWARE = { name: "m87-pro-v2-v1.0.0.hex", sha256: "e10e34fedaa3cedd04127ca5476ac9226beb5a78207e3ae116b6145ce7f7ce68", size: 65536 };
+export const FIRMWARE = { name: "m87-pro-v2-v1.1.0.hex", version: "1.1.0", sha256: "bbb73653d3f42caf7252e357387d4b848ded8cffbcf0cdb4807b35fd84e5ab31", size: 65536 };
 const VERSION = 1, SECURITY = 3, PROGRAM = 5, CHECKSUM = 6, RESTART = 7, SIZE = 64;
 export class FlashError extends Error { constructor(code, detail = "") { super(`${code} ${detail}`); this.code = code; } }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)), hex = (v) => "0x" + v.toString(16).padStart(4, "0");
@@ -27,6 +28,19 @@ export async function checkFirmware(b) {
   const sum = [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].map((v) => v.toString(16).padStart(2, "0")).join("");
   if (b.length !== FIRMWARE.size || sum !== FIRMWARE.sha256) throw new FlashError("f_file");
 }
+export const KEYBOARD = { vendorId: 0x0c45, productId: 0x8006 };
+const ENTER = [0x0b, 0x4d, 0x38, 0x37];
+/** What the chosen device is: boot (ready to write), qmk, stock, or none. */
+export function kind(list) {
+  if (list.some((d) => d.vendorId === BOOT.vendorId && d.productId === BOOT.productId)) return "boot";
+  if (list.some(isBoard)) return "qmk";
+  return list.some((d) => d.vendorId === KEYBOARD.vendorId && d.productId === KEYBOARD.productId) ? "stock" : "none";
+}
+/** Firmware version, or null when it is too old to know the update command (v1.0.0 and qpneruy's). */
+export async function version(board) {
+  try { return [...(await board.ask([...ENTER, 0], 5)).slice(5, 8)].join("."); } catch (e) { if (e.code === "err_unsupported") return null; throw e; }
+}
+export const enterBootloader = (board) => board.ask([...ENTER, 1], 5);
 export class Bootloader {
   constructor(device, pause = 1000) { this.device = device; this.pause = pause; }
   async open() { if (!this.device.opened) await this.device.open(); }

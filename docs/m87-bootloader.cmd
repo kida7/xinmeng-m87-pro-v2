@@ -41,10 +41,21 @@ try {
   Start-Sleep 2
   $sent = $null
   try {
-    $c = New-Object Net.Sockets.TcpClient('127.0.0.1', 3240); $s = $c.GetStream(); $s.ReadTimeout = 5000
-    $q = New-Object byte[] 40; $q[0] = 1; $q[1] = 0x11; $q[2] = 0x80; $q[3] = 3
-    $n = [Text.Encoding]::ASCII.GetBytes($bus); [Array]::Copy($n, 0, $q, 8, $n.Length); $s.Write($q, 0, 40)
-    $r = Recv $s 8; if (U32 $r 4) { throw "usbipd refused the keyboard ($(U32 $r 4))" }
+    $c = $null
+    for ($try = 0; $try -lt 2; $try++) {
+      $c = New-Object Net.Sockets.TcpClient('127.0.0.1', 3240); $s = $c.GetStream(); $s.ReadTimeout = 5000
+      $q = New-Object byte[] 40; $q[0] = 1; $q[1] = 0x11; $q[2] = 0x80; $q[3] = 3
+      $n = [Text.Encoding]::ASCII.GetBytes($bus); [Array]::Copy($n, 0, $q, 8, $n.Length); $s.Write($q, 0, 40)
+      try { $r = Recv $s 8; break } catch { $c.Close(); if ($try) { throw 'Windows does not release the keyboard. Close Chrome and Edge, or restart the computer, then run this file again. / Windows chua nha ban phim: dong Chrome, Edge hoac khoi dong lai may roi chay lai file nay.' } }
+      # Another program had the keyboard open. Windows lets go of it when it is plugged in again.
+      Write-Host 'Unplug the keyboard cable and plug it in again. / Rut day ban phim ra roi cam lai.' -ForegroundColor Yellow
+      $gone = $false; $back = $null
+      for ($i = 0; $i -lt 120 -and -not $back; $i++) { $now = Find '0c45:8006'; if (-not $now) { $gone = $true } elseif ($gone) { $back = $now }; Start-Sleep -Milliseconds 500 }
+      if (-not $back) { throw 'The keyboard was not plugged in again. / Chua thay ban phim duoc cam lai.' }
+      if ($back -ne $bus) { throw 'Use the same USB port, then run this file again. / Hay cam lai dung cong USB cu roi chay lai file nay.' }
+      Start-Sleep 3
+    }
+    if (U32 $r 4) { throw "usbipd refused the keyboard ($(U32 $r 4))" }
     $d = Recv $s 312; $dev = ((U32 $d 288) -shl 16) -bor (U32 $d 292)
     [void](Setup $s $dev 1 ([byte[]](0,9,1,0,0,0,0,0)) ([byte[]]@()))
     $data = New-Object byte[] 64; [Array]::Copy($magic, $data, 8)

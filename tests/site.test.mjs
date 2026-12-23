@@ -54,7 +54,7 @@ test("of the receiver's two interfaces only the 32 byte one is the keyboard", as
   assert.ok(isBoard(dev(32)) && isDongle(dev(32))); assert.ok(!isBoard(dev(64)));
 });
 
-const { Bootloader, FIRMWARE, checkFirmware, checksum, readHex } = await import("../docs/flash.js");
+const { Bootloader, FIRMWARE, checkFirmware, checksum, enterBootloader, kind, readHex, version } = await import("../docs/flash.js");
 const { readFileSync } = await import("node:fs");
 const hexText = readFileSync(new URL("../docs/firmware/" + FIRMWARE.name, import.meta.url), "utf8"), firmware = readHex(hexText);
 /** Behaves like the ROM bootloader, including the busy time in which it does not answer. */
@@ -96,4 +96,13 @@ test("a damaged or cut hex file is refused", () => {
   const lines = hexText.trim().split("\n"), refused = (l) => assert.throws(() => readHex(l.join("\n")), { code: "f_file" });
   refused(lines.slice(0, -1)); refused(lines.toSpliced(100, 1)); refused(lines.toSpliced(100, 0, lines[100]));
   refused(lines.with(50, lines[50].slice(0, -1) + (lines[50].endsWith("0") ? "1" : "0"))); refused([...lines, lines[0]]);
+});
+test("tells the keyboards apart and reads the version", async () => {
+  const usb = { vendorId: 0x0c45, productId: 0x8006 }, qmk = { ...usb, collections: [{ usagePage: 0xff60, usage: 0x61, outputReports: [] }] };
+  assert.equal(kind([]), "none"); assert.equal(kind([{ ...usb, collections: [{ usagePage: 0xff13, usage: 1 }] }]), "stock");
+  assert.equal(kind([{ ...usb, collections: [] }, qmk]), "qmk"); assert.equal(kind([{ vendorId: 0x0c45, productId: 0x7040, collections: [] }]), "boot");
+  const sent = [], board = { ask: async (b, n) => { sent.push([b, n]); return new Uint8Array([...b, 1, 1, 0]); } };
+  assert.equal(await version(board), "1.1.0"); await enterBootloader(board); assert.deepEqual(sent.map(([b]) => b[4]), [0, 1]);
+  assert.equal(await version({ ask: async () => { throw Object.assign(new Error(), { code: "err_unsupported" }); } }), null);
+  await assert.rejects(version({ ask: async () => { throw Object.assign(new Error(), { code: "err_silent" }); } }));
 });

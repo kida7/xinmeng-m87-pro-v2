@@ -27,32 +27,33 @@ Mọi thứ mới thử trên **một** bàn phím.
 
 | Phần | Đã kiểm tra | Chưa kiểm tra |
 | --- | --- | --- |
-| Firmware v1.0.0 | Nạp, checksum khớp, gõ phím | Ngủ và thức khi chạy pin lâu, các lô hàng khác |
+| Firmware v1.1.0 | Nạp, checksum khớp, gõ phím | Ngủ và thức khi chạy pin lâu, các lô hàng khác |
 | Cài đặt qua dây và dongle | Đọc, ghi, đọc lại, khôi phục trên bàn phím thật | |
 | Win + X khi không dây | Kiểm thử mã | Đo trực tiếp trên Windows |
-| Nạp từ trang web | Với bộ nạp giả lập | Trên bàn phím thật |
+| Nạp và cập nhật từ trang web | Mã nạp của trang chạy trên bàn phím thật qua cầu nối, đối chiếu khớp hai lần; giao diện với bàn phím giả lập | Bấm trực tiếp trong Chrome |
 | Vào chế độ nạp từ firmware gốc | Đã làm được trên bàn phím thật bằng bản đầu của script | `m87-bootloader.cmd` và bản script rút gọn |
 
 ## Cài từ bàn phím nguyên bản, không cần tháo phím
 
 **Rủi ro:** nạp sẽ xóa firmware gốc. Chưa có bản sao nào để quay về, và mọi cài đặt cũ sẽ mất. Bạn tự chịu trách nhiệm.
 
-Mở **[trang nạp firmware](https://kida7.github.io/xinmeng-m87-pro-v2/flash.html)** bằng Chrome hoặc Edge và làm theo hai bước:
+Cắm dây USB, gạt công tắc về chế độ có dây, mở **[trang nạp firmware](https://kida7.github.io/xinmeng-m87-pro-v2/flash.html)** bằng Chrome hoặc Edge và bấm nút. Trang tự nhận loại phím, tự lấy firmware, kiểm tra chip trước khi ghi và đối chiếu sau khi ghi.
 
-1. Cắm dây USB, gạt công tắc về chế độ có dây, chạy `m87-bootloader.cmd` tải từ trang (Windows). File cần [usbipd-win](https://github.com/dorssel/usbipd-win) và sẽ hỏi trước khi cài. Đang chạy QMK thì chỉ cần bấm `Fn + Esc`.
-2. Bấm nút nạp trên trang. Trang kiểm tra file và loại chip trước khi ghi, ghi xong thì đối chiếu lại.
+- **Đã có v1.1.0 trở lên:** không cần làm gì thêm.
+- **QMK cũ hơn:** bấm `Fn + Esc` khi trang yêu cầu.
+- **Phím zin:** chạy `m87-bootloader.cmd` do trang đưa (Windows, một lần duy nhất). File cần [usbipd-win](https://github.com/dorssel/usbipd-win) và sẽ hỏi trước khi cài.
 
 Lỡ vào chế độ nạp mà chưa ghi gì thì rút dây cắm lại. Không nạp được qua dongle hay Bluetooth: bộ nạp nằm trong ROM của chip và chỉ nói chuyện qua USB.
 
-Vì sao cần file ở bước 1: lệnh phải gửi tới giao diện USB số 0, mà trình duyệt và Windows đều giữ giao diện đó cho bàn phím. Chi tiết ở [notes/findings.md](notes/findings.md).
+Vì sao phím zin cần file riêng: lệnh phải gửi tới giao diện USB số 0, mà trình duyệt và Windows đều giữ giao diện đó cho bàn phím. Chi tiết ở [notes/findings.md](notes/findings.md).
 
 <details><summary>Cách khác: nạp bằng dòng lệnh</summary>
 
-Cần Python 3, usbipd-win và [SonixFlasherC](https://github.com/SonixQMK/SonixFlasherC/releases). Tải `m87-pro-v2-v1.0.0.bin` và `enter_bootloader.py` ở [trang phát hành](https://github.com/kida7/xinmeng-m87-pro-v2/releases/latest).
+Cần Python 3, usbipd-win và [SonixFlasherC](https://github.com/SonixQMK/SonixFlasherC/releases). Tải `m87-pro-v2-v1.1.0.bin` và `enter_bootloader.py` ở [trang phát hành](https://github.com/kida7/xinmeng-m87-pro-v2/releases/latest).
 
 1. Trong cửa sổ lệnh quyền quản trị: `python enter_bootloader.py`. Bàn phím hiện thành `0C45:7040`.
 2. `sonixflasher -v 0c45/7040 -i`. **Chỉ đi tiếp nếu là SN32F24XB, 64 KB.**
-3. `sonixflasher -v 0c45/7040 -f m87-pro-v2-v1.0.0.bin`. Không rút dây cho tới khi báo xong.
+3. `sonixflasher -v 0c45/7040 -f m87-pro-v2-v1.1.0.bin`. Không rút dây cho tới khi báo xong.
 </details>
 
 ## Firmware
