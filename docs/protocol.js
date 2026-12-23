@@ -6,8 +6,10 @@ const CHUNK = 28;
 export class KbError extends Error { constructor(code) { super(code); this.code = code; } }
 const is = (d, f) => d.vendorId === f.vendorId && d.productId === f.productId;
 export const isDongle = (d) => is(d, DONGLE);
+// The receiver has two interfaces with this usage: 32 bytes leads to the keyboard, 64 bytes is answered by the receiver itself.
+const bytes = (c) => (c.outputReports ?? []).flatMap((r) => r.items ?? []).reduce((n, i) => n + i.reportSize * i.reportCount, 0) / 8;
 export const isBoard = (d) => (is(d, FILTER) || is(d, DONGLE)) &&
-  d.collections.some((c) => c.usagePage === FILTER.usagePage && c.usage === FILTER.usage);
+  d.collections.some((c) => c.usagePage === FILTER.usagePage && c.usage === FILTER.usage && [0, 32].includes(bytes(c)));
 export const equal = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 // Settings: [channel, id]. Channel 3 is QMK's RGB matrix, 0 is this keyboard's own.

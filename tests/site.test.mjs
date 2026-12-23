@@ -47,3 +47,9 @@ test("both languages have the same texts and every palette key a name", () => {
   assert.deepEqual(Object.keys(TEXT.vi).sort(), Object.keys(TEXT.en).sort());
   for (const l of ["vi", "en"]) { const t = (k, n) => (TEXT[l][k] ?? k).replace("{n}", n); for (const c of [...Object.values(GROUPS).flat(), ...layerCodes(4)]) assert.doesNotMatch(label(c, t), /^0x/, l + c.toString(16)); for (const f of Object.keys(FEATURES)) assert.ok(TEXT[l]["f_" + f], f); }
 });
+
+test("of the receiver's two interfaces only the 32 byte one is the keyboard", async () => {
+  const { isBoard, isDongle, DONGLE } = await import("../docs/protocol.js");
+  const dev = (n) => ({ ...DONGLE, collections: [{ usagePage: 0xff60, usage: 0x61, outputReports: [{ reportId: 0, items: [{ reportSize: 8, reportCount: n }] }] }] });
+  assert.ok(isBoard(dev(32)) && isDongle(dev(32))); assert.ok(!isBoard(dev(64)));
+});
