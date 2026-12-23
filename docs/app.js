@@ -19,6 +19,24 @@ const fail = (e) => { console.error(e); say(e instanceof KbError && TEXT.en[e.co
 const readyText = () => demo ? "demoOn" : isDongle(board.device) ? "readyDongle" : "ready";
 const first = (list) => list.find((d) => isBoard(d) && !isDongle(d)) || list.find(isBoard);   // the cable is faster
 
+// ---- address ----------------------------------------------------------------
+// #/keys, #/keys/2 (layer), #/macros, #/light, #/features; #/demo/... is the same with the pretend keyboard.
+const SECTIONS = ["keys", "macros", "light", "features"];
+function address() {
+  const p = location.hash.replace(/^#\/?/, "").split("/"), pretend = p[0] === "demo"; if (pretend) p.shift();
+  return { pretend, section: SECTIONS.includes(p[0]) ? p[0] : "keys", layer: p[0] === "keys" && /^\d+$/.test(p[1] ?? "") ? +p[1] : 0 };
+}
+const path = (s = section, l = layer) => `#/${demo ? "demo/" : ""}${s}${s === "keys" && l ? "/" + l : ""}`;
+const go = (s, l) => { if (path(s, l) !== location.hash) location.hash = path(s, l); };
+function route() {
+  const a = address(); section = a.section; if (section === "keys") layer = Math.min(a.layer, (want?.info.layers ?? 32) - 1);
+  if (a.pretend && !board) return start(new DemoDevice(), true);
+  if (!a.pretend && demo && board) { board.close().catch(() => {}); board = null; demo = false; gone(); say(""); }   // back from the demo to the first page
+  if (want) settle(); draw();
+}
+const settle = () => { if (path() !== location.hash) history.replaceState(null, "", path()); };   // the address always tells what is shown
+addEventListener("hashchange", route);
+
 // ---- connection -------------------------------------------------------------
 async function start(device, isDemo) {
   if (busy) return; busy = true; say("reading"); lock();
@@ -28,6 +46,7 @@ async function start(device, isDemo) {
     try { await board.open(); } catch { throw new KbError("err_open"); }
     take(await board.readAll()); say(readyText());
     $("welcome").hidden = true; $("app").hidden = false;
+    layer = Math.min(layer, want.info.layers - 1); settle();
   } catch (e) { board?.close().catch(() => {}); board = null; gone(); fail(e.code === "err_silent" && isDongle(device) ? new KbError("err_dongle") : e); }
   busy = false; draw();
 }
@@ -107,8 +126,9 @@ function bar() { const on = dirty(); $("savebar").hidden = !on; $("save").disabl
 function draw() {
   document.documentElement.lang = lang;
   for (const e of document.querySelectorAll("[data-t]")) e.textContent = t(e.dataset.t);
+  document.title = want ? `${t(section)} – M87 Pro V2` : "M87 Pro V2";
   say(...message); lock(); bar(); if (!want) return;
-  $("nav").replaceChildren(...["keys", "macros", "light", "features"].map((s) => h("button", { textContent: t(s), onclick() { section = s; draw(); }, ...(s === section ? { "aria-current": "page" } : {}) })));
+  $("nav").replaceChildren(...SECTIONS.map((s) => h("button", { textContent: t(s), onclick: () => go(s), ...(s === section ? { "aria-current": "page" } : {}) })));
   const keys = section === "keys"; $("board").hidden = $("top").hidden = !keys;
   $("panel").className = section === "keys" ? "" : section === "macros" ? "one" : section === "light" ? "" : "even";
   if (keys) drawBoard();
@@ -117,7 +137,7 @@ function draw() {
 const layerName = (l) => l < 2 ? t("layer" + l) : t("layer_n", l);
 const index = () => layer * PER_LAYER + chosen;
 function drawBoard() {
-  $("top").replaceChildren(h("div", { className: "seg", role: "group" }, Array.from({ length: want.info.layers }, (_, l) => h("button", { textContent: layerName(l), "aria-pressed": l === layer, onclick() { layer = l; draw(); } }))),
+  $("top").replaceChildren(h("div", { className: "seg", role: "group" }, Array.from({ length: want.info.layers }, (_, l) => h("button", { textContent: layerName(l), "aria-pressed": l === layer, onclick: () => go("keys", l) }))),
     target(h("div", { className: "bin", textContent: t("bin") }), (w) => { chosen = w.at; set(factory(layer, w.at)); }, (w) => w.at !== undefined),
     h("button", { textContent: t("resetLayer"), onclick() { for (const k of KEYS) want.keys[layer * PER_LAYER + k.at] = factory(layer, k.at); draw(); } }));
   $("board").replaceChildren(...KEYS.map((k) => {
@@ -209,7 +229,7 @@ function featurePanel() {
 
 // ---- start ------------------------------------------------------------------
 $("lang").append(...Object.entries(TEXT).map(([k, v]) => h("option", { value: k, textContent: v.lang, selected: k === lang }))); $("lang").onchange = (e) => { lang = e.target.value; draw(); };
-$("connect").onclick = $("connect2").onclick = connect; $("demo").onclick = () => start(new DemoDevice(), true); $("save").onclick = save; $("discard").onclick = discard;
+$("connect").onclick = $("connect2").onclick = connect; $("demo").onclick = () => { location.hash = "#/demo/" + section; }; $("save").onclick = save; $("discard").onclick = discard;
 addEventListener("beforeunload", (e) => { if (dirty() && !demo) e.preventDefault(); });
 // Fn keys on the keyboard change the lights too, so read again when the page comes back.
 document.addEventListener("visibilitychange", async () => {
@@ -218,7 +238,7 @@ document.addEventListener("visibilitychange", async () => {
 });
 if (navigator.hid) {
   navigator.hid.addEventListener("disconnect", (e) => { if (board?.device !== e.device) return; board = null; gone(); draw(); say("lost", true); });
-  navigator.hid.addEventListener("connect", (e) => { if (!board && isBoard(e.device)) start(e.device, false); });
-  navigator.hid.getDevices().then((l) => { const d = first(l); if (d) start(d, false); });
+  navigator.hid.addEventListener("connect", (e) => { if (!board && isBoard(e.device) && !address().pretend) start(e.device, false); });
+  navigator.hid.getDevices().then((l) => { const d = first(l); if (d && !address().pretend) start(d, false); });
 } else say("nohid", true);
-draw();
+route();
