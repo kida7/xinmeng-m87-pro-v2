@@ -18,7 +18,7 @@ Trang cần firmware QMK. Firmware gốc không có cách đọc bảng phím n�
 | Phần | Đã kiểm tra | Chưa kiểm tra |
 | --- | --- | --- |
 | Nạp QMK v2.2.0 lên M87 Pro V2 | Một bàn phím, checksum khớp, đọc được bảng phím | Các lô hàng khác |
-| Trang cài đặt | Bàn phím giả lập, có mất gói | Ghi vào bàn phím thật |
+| Trang cài đặt | Bàn phím giả lập, có mất gói; đọc toàn bộ cài đặt từ bàn phím thật | Ghi vào bàn phím thật |
 
 ## Nạp QMK, không cần tháo phím
 
@@ -35,6 +35,10 @@ Firmware là của [qpneruy/AttackShark-M87-QMK](https://github.com/qpneruy/Atta
 Sau khi nạp, `Fn + Esc` đưa bàn phím vào lại chế độ nạp. Lỡ bấm thì rút dây cắm lại.
 
 Vì sao cần usbipd: lệnh phải gửi tới giao diện USB số 0, mà Windows giữ giao diện đó cho bàn phím. Chi tiết ở [notes/findings.md](notes/findings.md).
+
+## Lỗi đã biết
+
+**Dùng không dây, bấm Win + X rồi nhả thì menu Start mở ra.** Firmware v2.2.0 gửi phím Win và phím X qua hai "bàn phím" khác nhau của dongle, nên nhiều khả năng Windows lặp lại phím Win sau phím X. Cách tránh: gán **Bật/tắt NKRO** (mục Phím, nhóm Bàn phím) cho một phím ở lớp Fn, bấm một lần. Cách này chưa được xác nhận trên bàn phím thật.
 
 ## Phát triển
 

@@ -12,3 +12,10 @@
 - Chưa thử bằng tay: ma trận phím, đèn, 2.4G, Bluetooth, pin.
 
 Tham khảo: qpneruy/AttackShark-M87-QMK (GPL-2.0+), SonixQMK/SonixFlasherC, igordev96/AJAZZ-AK820-Pro-Driver (MIT), deddroid/ak820-rs (MIT), s0ng1v/Octans.
+
+## Win + X mở menu Start khi dùng không dây
+
+- Dongle `05AC:024F` có hai bàn phím: MI_00 và MI_02 COL03. Bluetooth cũng có hai (COL01, COL05). Khi cắm dây, QMK gửi phím bổ trợ và phím thường chung một gói NKRO.
+- `ch582f_driver_send_nkro` gửi phím bổ trợ bằng `A1`, phím thường bằng `A2`.
+- Giả thuyết, chưa đo: hai gói tới hai bàn phím khác nhau, Windows lặp phím theo từng bàn phím, nên Win được lặp lại sau X và khi nhả thì mở Start.
+- Tắt NKRO (keycode `0x7013`, lưu trong EEPROM) thì mọi thứ đi chung trong `A1`.

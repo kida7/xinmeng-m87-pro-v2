@@ -92,6 +92,7 @@ function keyPanel() {
   const right = !!(s.mods & 16), mods = s.mods & 15;
   const left = card(h("div", { className: "now" }, h("span", { className: "help", textContent: t("now") }), h("b", { textContent: c === 1 ? t("same") : label(c, t) }), c !== f && h("span", { className: "help", textContent: t("factoryWas", f === 1 ? t("same") : label(f, t)) })),
     c === 0x7c00 && h("p", { className: "help warn", textContent: t("bootWarn") }),
+    c === 0x7013 && h("p", { className: "help", textContent: t("nkroHelp") }),
     !KEYS.some((k) => { const v = want.keys[k.at]; return v === 0x5221 || v === 0x5261 || v === 0x5201 || split(v).hold === "l1"; }) && h("p", { className: "help warn", textContent: t("noFn") }),
     h("div", { className: "row" }, c !== f && h("button", { textContent: t("toFactory"), onclick: () => set(f) }), layer > 0 && c !== 1 && h("button", { textContent: t("same"), onclick: () => set(1) }), c !== 0 && h("button", { textContent: t("disable"), onclick: () => set(0) })),
     plain && s.base < 0xe0 && [h("h3", { textContent: t("withMods") }), h("div", { className: "row" }, MODS.map(([bit, n]) => h("button", { className: "chip", textContent: n, "aria-pressed": !!(mods & bit), onclick: () => { const m = mods ^ bit; set(join({ base: s.base, mods: m && m | (right ? 16 : 0), hold: "" })); } }))),
