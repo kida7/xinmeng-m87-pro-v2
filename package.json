@@ -1,0 +1,1 @@
+{ "name": "xinmeng-m87-pro-v2", "private": true, "type": "module", "scripts": { "test": "node --test tests/*.test.mjs" } }

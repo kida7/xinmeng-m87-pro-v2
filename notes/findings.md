@@ -1,0 +1,14 @@
+# Xinmeng M87 Pro V2: ghi chép (2026-12-23)
+
+- USB: `0C45:8006` "SONIX / M87 keyboard", kênh cấu hình `FF13:0001` (MI_02), report 64 byte (feature, input, output).
+- Dongle 2.4G: `05AC:024F` "2.4G Dongle", `FF60:0061`, MI_03 (32 byte) và MI_04 (64 byte).
+- Firmware gốc không trả lời lệnh VIA (`01`, qua dongle) và `AA 10` (qua USB).
+- `04 F5` qua USB: trả lời `04 F5 00 01`. Trong driver XVX M87 Pro V1.1 (khai báo 05AC:024F "USB KEYBOARD", có lẽ đời cũ), lệnh này đọc màu đèn đang sáng. Chưa thấy lệnh đọc bảng phím.
+- KHÔNG gửi `04 19`: dự án ak820-rs ghi là lệnh xóa macro.
+- Chip: HFD2201KBA (bộ nạp báo SN32F24XB, 64 KB, CS1) và WCH CH582F.
+- Vào chế độ nạp từ firmware gốc, KHÔNG cần tháo phím: SET_REPORT feature (`21 09 0300 0000`, 64 byte) tới giao diện 0 với `AA 42 89 5A FF 71 62 CC` (kiểu `hfd`). Phím hiện lại là `0C45:7040`. Windows khóa giao diện 0 nên gửi qua usbipd-win (`tools/enter_bootloader.py`). Gửi vào MI_02 thì không có tác dụng.
+- Đã nạp QMK v2.2.0 của qpneruy bằng sonixflasher 3.1.0, checksum 0x8b33 khớp. Checksum firmware gốc: 0x5f98 (không sao lưu được).
+- Sau khi nạp: VIA protocol 0x000D, 4 lớp, 16 macro (vùng nhớ 167 byte), đọc được bảng phím.
+- Chưa thử bằng tay: ma trận phím, đèn, 2.4G, Bluetooth, pin.
+
+Tham khảo: qpneruy/AttackShark-M87-QMK (GPL-2.0+), SonixQMK/SonixFlasherC, igordev96/AJAZZ-AK820-Pro-Driver (MIT), deddroid/ak820-rs (MIT), s0ng1v/Octans.

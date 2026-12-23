@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>M87 Pro V2</title>
+<meta name="theme-color" content="#1b1f26">
+<link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <strong>M87 Pro V2</strong>
+  <p id="status" role="status"></p>
+  <select id="lang" aria-label="Language"></select>
+  <button id="connect" class="main" data-t="connect"></button>
+</header>
+<section id="welcome"><h1 data-t="welcome"></h1><p data-t="intro"></p>
+  <div class="row"><button id="connect2" class="main" data-t="connect"></button><button id="demo" data-t="demo"></button></div>
+  <p><a href="https://github.com/kida7/xinmeng-m87-pro-v2#readme" data-t="howto"></a></p></section>
+<div id="app" hidden>
+  <nav id="nav"></nav>
+  <main><div id="top" class="row"></div><div id="board"></div><div id="panel"></div></main>
+</div>
+<footer id="savebar" hidden><span id="note"></span><button id="discard" data-t="discard"></button><button id="save" class="main" data-t="save"></button></footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

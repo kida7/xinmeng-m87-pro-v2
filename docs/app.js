@@ -1,0 +1,157 @@
+import { Board, FILTER, isBoard, copy, same, equal, KbError, PER_LAYER } from "./protocol.js";
+import { KEYS, GROUPS, MODS, layerCodes, split, join, isPlain, label, factory, macrosIn, macrosOut } from "./keys.js";
+import { TEXT, EFFECTS } from "./i18n.js";
+import { DemoDevice } from "./demo.js";
+
+const $ = (id) => document.getElementById(id);
+const h = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(props)) k in e && k !== "list" ? e[k] = v : e.setAttribute(k, v); e.append(...kids.flat(Infinity).filter((x) => x != null && x !== false)); return e; };
+let lang = (navigator.language || "vi").startsWith("vi") ? "vi" : "en";
+const t = (key, n) => (TEXT[lang][key] ?? key).replace("{n}", n);
+
+let board = null, have = null, want = null, demo = false, busy = false;
+let section = "keys", layer = 0, chosen = KEYS[0].at, group = "chars", texts = [], macroError = null, message = ["", 0];
+
+const say = (key, warn) => { message = [key, warn]; $("status").textContent = key ? t(key) : ""; $("status").classList.toggle("warn", !!warn); };
+const dirty = () => !!want && (!same(have, want) || have.light.brightness !== want.light.brightness || !!macroError);
+const fail = (e) => { console.error(e); say(e instanceof KbError && TEXT.en[e.code] ? e.code : "err_lost", true); };
+
+// ---- connection -------------------------------------------------------------
+async function start(device, isDemo) {
+  if (busy) return; busy = true; say("reading"); lock();
+  try {
+    if (board) await board.close().catch(() => {});
+    board = new Board(device); demo = isDemo;
+    try { await board.open(); } catch { throw new KbError("err_open"); }
+    take(await board.readAll()); say(demo ? "demoOn" : "ready");
+    $("welcome").hidden = true; $("app").hidden = false;
+  } catch (e) { board?.close().catch(() => {}); board = null; gone(); fail(e); }
+  busy = false; draw();
+}
+function take(state) { have = state; want = copy(state); texts = macrosOut(state.macros, state.info.macros); macroError = null; }
+function gone() { have = want = null; $("welcome").hidden = false; $("app").hidden = true; }
+async function connect() {
+  let list; try { list = await navigator.hid.requestDevice({ filters: [FILTER] }); } catch { return; }
+  const d = list.find(isBoard); if (d) start(d, false);
+}
+async function save() {
+  if (busy || macroError || !dirty()) return; busy = true; say("saving"); lock();
+  try { take(await board.save(have, want)); say("saved"); }
+  catch (e) { if (e.now) take(e.now); fail(e); }
+  busy = false; draw();
+}
+async function discard() {
+  if (busy) return; busy = true; lock();
+  try {
+    for (const k of Object.keys(want.light)) if (!equal([].concat(want.light[k]), [].concat(have.light[k]))) await board.setLight(k, have.light[k]);
+    for (const k of Object.keys(want.features)) if (want.features[k] !== have.features[k]) await board.setFeature(k, have.features[k]);
+    take(have); say(demo ? "demoOn" : "ready");
+  } catch (e) { fail(e); }
+  busy = false; draw();
+}
+// Lights and features act at once in the keyboard's RAM; only Save stores them. The newest value of each is sent, not every step of a slider.
+const pending = new Map(); let sending = false;
+async function live(kind, k, v) {
+  want[kind][k] = v; pending.set(kind + k, [kind, k, v]); bar();
+  if (sending) return; sending = true;
+  try { while (pending.size) { const [id, [a, b, c]] = pending.entries().next().value; pending.delete(id); await (a === "light" ? board.setLight(b, c) : board.setFeature(b, c)); } }
+  catch (e) { pending.clear(); fail(e); }
+  sending = false;
+}
+
+// ---- drawing ----------------------------------------------------------------
+function lock() { for (const id of ["save", "discard", "connect", "connect2", "demo"]) $(id).disabled = busy || (id.startsWith("connect") && !navigator.hid); $("app").inert = busy; }
+function bar() { const on = dirty(); $("savebar").hidden = !on; $("save").disabled = busy || !!macroError; if (on) $("note").textContent = t(same(have, { ...want, light: have.light, features: have.features }) && !macroError ? "preview" : "unsaved"); }
+function draw() {
+  document.documentElement.lang = lang;
+  for (const e of document.querySelectorAll("[data-t]")) e.textContent = t(e.dataset.t);
+  say(...message); lock(); bar(); if (!want) return;
+  $("nav").replaceChildren(...["keys", "macros", "light", "features"].map((s) => h("button", { textContent: t(s), onclick() { section = s; draw(); }, ...(s === section ? { "aria-current": "page" } : {}) })));
+  const keys = section === "keys"; $("board").hidden = $("top").hidden = !keys;
+  $("panel").className = section === "keys" ? "" : section === "macros" ? "one" : "even";
+  if (keys) drawBoard();
+  $("panel").replaceChildren(...{ keys: keyPanel, macros: macroPanel, light: lightPanel, features: featurePanel }[section]());
+}
+const layerName = (l) => l < 2 ? t("layer" + l) : t("layer_n", l);
+const index = () => layer * PER_LAYER + chosen;
+function drawBoard() {
+  $("top").replaceChildren(h("div", { className: "seg", role: "group" }, Array.from({ length: want.info.layers }, (_, l) => h("button", { textContent: layerName(l), "aria-pressed": l === layer, onclick() { layer = l; draw(); } }))),
+    h("button", { className: "push", textContent: t("resetLayer"), onclick() { for (const k of KEYS) want.keys[layer * PER_LAYER + k.at] = factory(layer, k.at); draw(); } }));
+  $("board").replaceChildren(...KEYS.map((k) => {
+    const i = layer * PER_LAYER + k.at, c = want.keys[i], name = label(c, t);
+    const under = c === 1 ? label(want.keys[k.at], t) : "";
+    const b = h("button", { title: under ? `${name} ${under}` : name, "aria-pressed": k.at === chosen, onclick() { chosen = k.at; draw(); $("board").querySelector("[aria-pressed=true]")?.focus(); },
+      className: "key" + (k.y ? "" : " r0") + (c === 1 ? " pass" : c !== factory(layer, k.at) ? " custom" : "") + (c !== have.keys[i] ? " changed" : "") },
+      h("b", { textContent: under || name, className: (under || name).length > 5 ? "long" : "" }));
+    b.style.gridColumn = `${Math.round(k.x * 4) + 1}/span ${Math.round(k.w * 4)}`; b.style.gridRow = k.y + 1; return b;
+  }));
+}
+const card = (...kids) => h("section", { className: "card" }, kids);
+const set = (c) => { want.keys[index()] = c; draw(); };
+function keyPanel() {
+  const c = want.keys[index()], s = split(c), f = factory(layer, chosen), plain = isPlain(s.base);
+  const right = !!(s.mods & 16), mods = s.mods & 15;
+  const left = card(h("div", { className: "now" }, h("span", { className: "help", textContent: t("now") }), h("b", { textContent: c === 1 ? t("same") : label(c, t) }), c !== f && h("span", { className: "help", textContent: t("factoryWas", f === 1 ? t("same") : label(f, t)) })),
+    c === 0x7c00 && h("p", { className: "help warn", textContent: t("bootWarn") }),
+    !KEYS.some((k) => { const v = want.keys[k.at]; return v === 0x5221 || v === 0x5261 || v === 0x5201 || split(v).hold === "l1"; }) && h("p", { className: "help warn", textContent: t("noFn") }),
+    h("div", { className: "row" }, c !== f && h("button", { textContent: t("toFactory"), onclick: () => set(f) }), layer > 0 && c !== 1 && h("button", { textContent: t("same"), onclick: () => set(1) }), c !== 0 && h("button", { textContent: t("disable"), onclick: () => set(0) })),
+    plain && s.base < 0xe0 && [h("h3", { textContent: t("withMods") }), h("div", { className: "row" }, MODS.map(([bit, n]) => h("button", { className: "chip", textContent: n, "aria-pressed": !!(mods & bit), onclick: () => { const m = mods ^ bit; set(join({ base: s.base, mods: m && m | (right ? 16 : 0), hold: "" })); } }))),
+      mods > 0 && h("label", { className: "sw" }, h("input", { type: "checkbox", checked: right, onchange: () => set(join({ base: s.base, mods: s.mods ^ 16, hold: "" })) }), h("span", { textContent: t("right") }))],
+    plain && h("label", { className: "f" }, h("h3", { textContent: t("hold") }), choose([["", t("holdNone")], ...MODS.map(([b, n]) => ["m" + b, n]), ...Array.from({ length: want.info.layers - 1 }, (_, l) => ["l" + (l + 1), layerName(l + 1)])], s.hold, (v) => set(join({ base: s.base, mods: 0, hold: v }))), h("span", { className: "help", textContent: t("holdHelp") })));
+  const codes = group === "layers" ? layerCodes(want.info.layers) : group === "macros" ? Array.from({ length: want.info.macros }, (_, i) => 0x7700 + i) : GROUPS[group];
+  return [left, card(h("div", { className: "tabs" }, [...Object.keys(GROUPS), "layers", "macros"].map((g) => h("button", { textContent: t("g_" + g), "aria-pressed": g === group, onclick() { group = g; draw(); } }))),
+    h("div", { className: "pal" + (["chars", "numpad"].includes(group) ? "" : " wide") }, codes.map((x) => h("button", { textContent: label(x, t), "aria-pressed": x === c, onclick: () => set(x) }))))];
+}
+function choose(options, value, change) {
+  if (!options.some(([v]) => v === value)) options = [...options, [value, String(value)]];
+  const e = h("select", { onchange() { change(options[e.selectedIndex][0]); } }, options.map(([v, n]) => h("option", { textContent: n, selected: v === value }))); return e;
+}
+function macroPanel() {
+  const used = h("p", { className: "help" });
+  const check = () => {
+    const r = macrosIn(texts, want.info.macroSize); macroError = r.buffer ? null : r;
+    if (r.buffer) want.macros = equal(r.buffer, have.macros) || texts.every((x, i) => x === macrosOut(have.macros, want.info.macros)[i]) ? have.macros.slice() : r.buffer;
+    used.textContent = r.full ? t("macroFull", r.used) : r.error ? t("macroBad", r.error) + ` (Macro ${r.at + 1})` : t("macroUsed", `${r.used} / ${want.info.macroSize}`);
+    used.classList.toggle("warn", !!macroError); areas.forEach((a, i) => a.setAttribute("aria-invalid", r.at === i && !!r.error)); bar();
+  };
+  const areas = texts.map((x, i) => h("textarea", { value: x, rows: 1, spellcheck: false, "aria-label": "Macro " + (i + 1), oninput(e) { texts[i] = e.target.value; check(); } }));
+  check();
+  return [card(h("p", { className: "help", textContent: t("macroHelp") }), h("p", { className: "help", textContent: t("macroUse") }), used, areas.map((a, i) => h("label", { className: "macro" }, h("span", { textContent: "Macro " + (i + 1) }), a)))];
+}
+function slider(name, value, min, max, change) {
+  const num = h("input", { type: "number", min, max, value, "aria-label": name }), range = h("input", { type: "range", min, max, value, "aria-label": name });
+  const go = (v) => { v = Math.min(max, Math.max(min, Math.round(+v || 0))); range.value = v; change(v); return v; };
+  range.oninput = () => { num.value = go(range.value); }; num.onchange = () => { num.value = go(num.value); };
+  return h("div", { className: "sl" }, h("span", { textContent: name }), num, range);
+}
+const rgb = ([hue, sat]) => { const f = (n) => { const k = (n + hue / 255 * 6) % 6; return Math.round(255 * (1 - sat / 255 * Math.max(0, Math.min(k, 4 - k, 1)))); }; return "#" + [5, 3, 1].map((n) => f(n).toString(16).padStart(2, "0")).join(""); };
+const hsv = (s) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16)), v = Math.max(r, g, b), d = v - Math.min(r, g, b); if (!d) return [0, 0]; const x = v === r ? (g - b) / d + 6 : v === g ? (b - r) / d + 2 : (r - g) / d + 4; return [Math.round(x % 6 / 6 * 255), Math.round(d / v * 255)]; };
+function lightPanel() {
+  const l = want.light, on = l.effect > 0;
+  return [card(h("label", { className: "f" }, h("h3", { textContent: t("effect") }), choose(EFFECTS.map((n, i) => [i, i ? n : t("off")]), l.effect, (v) => { live("light", "effect", v); draw(); })),
+    on && slider(t("brightness"), l.brightness, 0, 255, (v) => live("light", "brightness", v)), on && slider(t("speed"), l.speed, 0, 255, (v) => live("light", "speed", v)),
+    on && h("label", { className: "f" }, h("h3", { textContent: t("color") }), h("input", { type: "color", value: rgb(l.color), oninput(e) { live("light", "color", hsv(e.target.value)); } }), h("span", { className: "help", textContent: t("colorHelp") }))),
+  card(h("h2", { textContent: t("zones") }), ["keylight", "sidelight", "lightbar"].map(toggle))];
+}
+const toggle = (k) => h("label", { className: "sw" }, h("input", { type: "checkbox", checked: !!want.features[k], onchange(e) { live("features", k, +e.target.checked); draw(); } }), h("span", { textContent: t("f_" + k) }));
+function featurePanel() {
+  const f = want.features;
+  return [card(h("h2", { textContent: t("typing") }), toggle("autoshift"), !!f.autoshift && slider(t("f_autoshiftMs"), f.autoshiftMs, 80, 255, (v) => live("features", "autoshiftMs", v)),
+    toggle("socd"), !!f.socd && [h("label", { className: "f" }, h("span", { textContent: t("f_socdMode") }), choose([[0, t("socd0")], [1, t("socd1")]], f.socdMode, (v) => live("features", "socdMode", v))), ["socdAD", "socdWS", "socdLR", "socdUD"].map(toggle)], h("p", { className: "help", textContent: t("socdNote") })),
+  card(h("h2", { textContent: t("power") }), toggle("eco"), !!f.eco && slider(t("f_ecoMinutes"), f.ecoMinutes, 1, 10, (v) => live("features", "ecoMinutes", v)), h("p", { className: "help", textContent: t("batteryNote") }))];
+}
+
+// ---- start ------------------------------------------------------------------
+$("lang").append(...Object.entries(TEXT).map(([k, v]) => h("option", { value: k, textContent: v.lang, selected: k === lang }))); $("lang").onchange = (e) => { lang = e.target.value; draw(); };
+$("connect").onclick = $("connect2").onclick = connect; $("demo").onclick = () => start(new DemoDevice(), true); $("save").onclick = save; $("discard").onclick = discard;
+addEventListener("beforeunload", (e) => { if (dirty() && !demo) e.preventDefault(); });
+// Fn keys on the keyboard change the lights too, so read again when the page comes back.
+document.addEventListener("visibilitychange", async () => {
+  if (document.hidden || !board || busy || sending || dirty()) return; busy = true;
+  try { const s = await board.readAll(); if (!dirty()) take(s); } catch (e) { fail(e); } busy = false; draw();
+});
+if (navigator.hid) {
+  navigator.hid.addEventListener("disconnect", (e) => { if (board?.device !== e.device) return; board = null; gone(); draw(); say("lost", true); });
+  navigator.hid.addEventListener("connect", (e) => { if (!board && isBoard(e.device)) start(e.device, false); });
+  navigator.hid.getDevices().then((l) => { const d = l.find(isBoard); if (d) start(d, false); });
+} else say("nohid", true);
+draw();
