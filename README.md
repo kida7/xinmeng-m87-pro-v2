@@ -30,28 +30,34 @@ Mọi thứ mới thử trên **một** bàn phím.
 | Firmware v1.0.0 | Nạp, checksum khớp, gõ phím | Ngủ và thức khi chạy pin lâu, các lô hàng khác |
 | Cài đặt qua dây và dongle | Đọc, ghi, đọc lại, khôi phục trên bàn phím thật | |
 | Win + X khi không dây | Kiểm thử mã | Đo trực tiếp trên Windows |
-| Vào chế độ nạp từ firmware gốc | Đã làm được trên bàn phím thật bằng bản đầu của script | Bản script rút gọn trong repo |
+| Nạp từ trang web | Với bộ nạp giả lập | Trên bàn phím thật |
+| Vào chế độ nạp từ firmware gốc | Đã làm được trên bàn phím thật bằng bản đầu của script | `m87-bootloader.cmd` và bản script rút gọn |
 
 ## Cài từ bàn phím nguyên bản, không cần tháo phím
 
 **Rủi ro:** nạp sẽ xóa firmware gốc. Chưa có bản sao nào để quay về, và mọi cài đặt cũ sẽ mất. Bạn tự chịu trách nhiệm.
 
-Cần Windows, [Python 3](https://www.python.org/downloads/), [usbipd-win](https://github.com/dorssel/usbipd-win/releases) và [SonixFlasherC](https://github.com/SonixQMK/SonixFlasherC/releases).
+Mở **[trang nạp firmware](https://kida7.github.io/xinmeng-m87-pro-v2/flash.html)** bằng Chrome hoặc Edge và làm theo hai bước:
 
-1. Ở [trang phát hành](https://github.com/kida7/xinmeng-m87-pro-v2/releases/latest), tải `m87-pro-v2-v1.0.0.bin` và `enter_bootloader.py`, để chung thư mục với `sonixflasher.exe`.
-2. Cắm bàn phím bằng dây USB, gạt công tắc về chế độ có dây. Kiểm tra mã USB là `0C45:8006`.
-3. Mở cửa sổ lệnh **bằng quyền quản trị** trong thư mục đó, chạy `python enter_bootloader.py`. Bàn phím ngừng gõ và hiện thành `0C45:7040`.
-4. Chạy `sonixflasher -v 0c45/7040 -i`. **Chỉ đi tiếp nếu là SN32F24XB, 64 KB.**
-5. Chạy `sonixflasher -v 0c45/7040 -f m87-pro-v2-v1.0.0.bin`. Không rút dây cho tới khi báo xong.
-6. Mở [trang cài đặt](https://kida7.github.io/xinmeng-m87-pro-v2/) và bấm Kết nối.
+1. Cắm dây USB, gạt công tắc về chế độ có dây, chạy `m87-bootloader.cmd` tải từ trang (Windows). File cần [usbipd-win](https://github.com/dorssel/usbipd-win) và sẽ hỏi trước khi cài. Đang chạy QMK thì chỉ cần bấm `Fn + Esc`.
+2. Bấm nút nạp trên trang. Trang kiểm tra file và loại chip trước khi ghi, ghi xong thì đối chiếu lại.
 
-Đang chạy QMK rồi: thay bước 3 bằng bấm `Fn + Esc`. Lỡ vào chế độ nạp thì rút dây cắm lại.
+Lỡ vào chế độ nạp mà chưa ghi gì thì rút dây cắm lại. Không nạp được qua dongle hay Bluetooth: bộ nạp nằm trong ROM của chip và chỉ nói chuyện qua USB.
 
-Vì sao cần usbipd: lệnh phải gửi tới giao diện USB số 0, mà Windows giữ giao diện đó cho bàn phím. Chi tiết ở [notes/findings.md](notes/findings.md).
+Vì sao cần file ở bước 1: lệnh phải gửi tới giao diện USB số 0, mà trình duyệt và Windows đều giữ giao diện đó cho bàn phím. Chi tiết ở [notes/findings.md](notes/findings.md).
+
+<details><summary>Cách khác: nạp bằng dòng lệnh</summary>
+
+Cần Python 3, usbipd-win và [SonixFlasherC](https://github.com/SonixQMK/SonixFlasherC/releases). Tải `m87-pro-v2-v1.0.0.bin` và `enter_bootloader.py` ở [trang phát hành](https://github.com/kida7/xinmeng-m87-pro-v2/releases/latest).
+
+1. Trong cửa sổ lệnh quyền quản trị: `python enter_bootloader.py`. Bàn phím hiện thành `0C45:7040`.
+2. `sonixflasher -v 0c45/7040 -i`. **Chỉ đi tiếp nếu là SN32F24XB, 64 KB.**
+3. `sonixflasher -v 0c45/7040 -f m87-pro-v2-v1.0.0.bin`. Không rút dây cho tới khi báo xong.
+</details>
 
 ## Firmware
 
-Dựa trên [qpneruy/AttackShark-M87-QMK](https://github.com/qpneruy/AttackShark-M87-QMK) v2.2.0 (GPL-2.0), vốn viết cho M87 thường. Thay đổi và cách build: [firmware-src](firmware-src/README.md). Mã nguồn đầy đủ nằm trong mỗi bản phát hành. M87 Pro V2 đã thử dùng chip HFD2201KBA (SN32F248B) và CH582F.
+Dựa trên [qpneruy/AttackShark-M87-QMK](https://github.com/qpneruy/AttackShark-M87-QMK) v2.2.0 và QMK (GPL-2.0-or-later). Repo này chỉ chứa firmware đã biên dịch (`docs/firmware/*.hex`). Cần mã nguồn theo GPL: mở một issue. M87 Pro V2 đã thử dùng chip HFD2201KBA (SN32F248B) và CH582F.
 
 ## Phát triển
 

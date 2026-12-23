@@ -53,3 +53,47 @@ test("of the receiver's two interfaces only the 32 byte one is the keyboard", as
   const dev = (n) => ({ ...DONGLE, collections: [{ usagePage: 0xff60, usage: 0x61, outputReports: [{ reportId: 0, items: [{ reportSize: 8, reportCount: n }] }] }] });
   assert.ok(isBoard(dev(32)) && isDongle(dev(32))); assert.ok(!isBoard(dev(64)));
 });
+
+const { Bootloader, FIRMWARE, checkFirmware, checksum, readHex } = await import("../docs/flash.js");
+const { readFileSync } = await import("node:fs");
+const hexText = readFileSync(new URL("../docs/firmware/" + FIRMWARE.name, import.meta.url), "utf8"), firmware = readHex(hexText);
+/** Behaves like the ROM bootloader, including the busy time in which it does not answer. */
+class DemoBoot {
+  opened = true; flash = new Uint8Array(65536).fill(7); level = 0x5a5a; left = 0; reply = null; busy = 0; writes = 0; restarted = false;
+  constructor(o = {}) { Object.assign(this, { chip: 3, prefix: false, lose: -1 }, o); }
+  async open() {} async close() {}
+  async sendFeatureReport(id, d) {
+    assert.equal(d.length, 64);
+    if (this.left) { const at = 65536 - this.left * 64; if (this.writes++ !== this.lose) this.flash.set(d, at); if (!--this.left) { this.busy = 2; this.say(5, this.flash.slice(-4)); } return; }
+    const [cmd, a, b] = d; assert.deepEqual([a, b], [0xaa, 0x55]);
+    if (cmd === 3) this.level = d[6] | d[7] << 8;
+    if (cmd === 5) { assert.equal(this.level, 0); assert.equal(d[4], 0); this.left = d[8] | d[9] << 8; }
+    if (cmd === 7) { this.restarted = true; return; }
+    this.say(cmd);
+  }
+  say(cmd, tail) {
+    const r = new Uint8Array(64); r.set([cmd, 0xaa, 0x55, 0, 0xfa, 0xfa, 0xfa, 0xfa]);
+    if (cmd === 1) { r[8] = 32; r[9] = this.chip; r[14] = this.level & 255; r[15] = this.level >> 8; } else { const s = checksum(this.flash); r[8] = s & 255; r[9] = s >> 8; }
+    if (tail) r.set(tail, 60); this.reply = r;
+  }
+  async receiveFeatureReport() { if (this.busy-- > 0) throw new Error("busy"); const r = this.prefix ? new Uint8Array([0, ...this.reply]) : this.reply; return new DataView(r.buffer); }
+}
+test("the firmware file on the page is the released one", async () => {
+  await checkFirmware(firmware);
+  const bad = firmware.slice(); bad[1000] ^= 1; await assert.rejects(checkFirmware(bad), { code: "f_file" });
+});
+test("writes the firmware and restarts, with and without a report number", async () => {
+  for (const prefix of [false, true]) {
+    const d = new DemoBoot({ prefix }), b = new Bootloader(d, 0), seen = []; await b.write(firmware, (p) => seen.push(p)); await b.restart();
+    assert.deepEqual(d.flash, firmware); assert.equal(seen.at(-1), 1); assert.ok(d.restarted);
+  }
+});
+test("another chip is refused before anything is written, a lost block is noticed", async () => {
+  const other = new DemoBoot({ chip: 4 }); await assert.rejects(new Bootloader(other, 0).write(firmware), { code: "f_chip" }); assert.equal(other.writes, 0);
+  await assert.rejects(new Bootloader(new DemoBoot({ lose: 40 }), 0).write(firmware), { code: "f_verify" });
+});
+test("a damaged or cut hex file is refused", () => {
+  const lines = hexText.trim().split("\n"), refused = (l) => assert.throws(() => readHex(l.join("\n")), { code: "f_file" });
+  refused(lines.slice(0, -1)); refused(lines.toSpliced(100, 1)); refused(lines.toSpliced(100, 0, lines[100]));
+  refused(lines.with(50, lines[50].slice(0, -1) + (lines[50].endsWith("0") ? "1" : "0"))); refused([...lines, lines[0]]);
+});

@@ -20,3 +20,10 @@ Tham khảo: qpneruy/AttackShark-M87-QMK (GPL-2.0+), SonixQMK/SonixFlasherC, igo
 - `ch582f_driver_send_nkro` gửi phím bổ trợ bằng `A1`, phím thường bằng `A2`.
 - Giả thuyết, chưa đo: hai gói tới hai bàn phím khác nhau, Windows lặp phím theo từng bàn phím, nên Win được lặp lại sau X và khi nhả thì mở Start.
 - Đã sửa trong firmware v1.0.0 (dồn vào `A1`). Với v2.2.0: tắt NKRO (keycode `0x7013`, lưu trong EEPROM) thì mọi thứ đi chung trong `A1`.
+
+## Bluetooth: không cài đặt, không nạp được
+
+- Đo ngày 2026-12-23 khi nối Bluetooth: 7 nhóm HID (phím, chuột, âm lượng, hệ thống), không nhóm nào thuộc nhà sản xuất. Đường xuống duy nhất là 1 byte đèn khóa của bàn phím, mà WebHID chặn bàn phím.
+- Dịch vụ GATT `FEE0/FEE1` (đọc, ghi) có vẻ là cổng OTA của WCH cho riêng CH582F. Chưa thử ghi, vì có thể làm hỏng chip sóng.
+- Muốn có cài đặt qua Bluetooth thì phải sửa firmware CH582F, thứ chúng tôi không có mã nguồn.
+- Nạp SN32: bộ nạp trong ROM chỉ dùng USB.
