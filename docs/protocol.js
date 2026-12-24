@@ -18,7 +18,7 @@ export const FEATURES = { keylight: 1, sidelight: 2, lightbar: 3, eco: 4, autosh
   socd: 8, socdMode: 9, socdAD: 10, socdWS: 11, socdLR: 12, socdUD: 13 };
 
 export class Board {
-  constructor(device, { timeout = isDongle(device) ? 150 : 500, tries = isDongle(device) ? 12 : 4 } = {}) {
+  constructor(device, { timeout = device.bluetooth ? 20000 : isDongle(device) ? 150 : 500, tries = device.bluetooth ? 1 : isDongle(device) ? 12 : 4 } = {}) {   // the Bluetooth helper repeats by itself
     Object.assign(this, { device, timeout, tries, waiting: null, queue: Promise.resolve() });
     this.onReport = (e) => {
       const d = new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength), w = this.waiting;
@@ -97,10 +97,12 @@ export class Board {
   async save(have, want) {
     for (let i = 0; i < want.keys.length; i++) if (want.keys[i] !== have.keys[i]) await this.writeKey(i, want.keys[i]);
     if (!equal(want.macros, have.macros)) await this.writeMacros(want.macros);
-    for (const k of Object.keys(LIGHT)) await this.setLight(k, want.light[k]);
-    await this.commit(3);
-    for (const k of Object.keys(FEATURES)) await this.setFeature(k, want.features[k]);
-    await this.commit(0);
+    // Bluetooth is slow, so only what differs is written. The preview has put the other values in place already.
+    const all = !this.device.bluetooth, light = Object.keys(LIGHT).filter((k) => all || String(want.light[k]) !== String(have.light[k])), features = Object.keys(FEATURES).filter((k) => all || want.features[k] !== have.features[k]);
+    for (const k of light) await this.setLight(k, want.light[k]);
+    if (light.length) await this.commit(3);
+    for (const k of features) await this.setFeature(k, want.features[k]);
+    if (features.length) await this.commit(0);
     const now = await this.readAll();
     if (!same(now, want)) throw Object.assign(new KbError("err_verify"), { now });
     return now;

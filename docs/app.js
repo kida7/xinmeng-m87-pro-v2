@@ -1,5 +1,6 @@
 import { Board, FILTER, DONGLE, isBoard, isDongle, copy, same, equal, KbError, PER_LAYER } from "./protocol.js";
 import { KEYS, GROUPS, MODS, layerCodes, split, join, isPlain, label, factory, macrosIn, macrosOut } from "./keys.js";
+import { BluetoothDevice } from "./bluetooth.js";
 import { TEXT } from "./i18n.js";
 import { GROUPS as FX, OWN_COLORS, HEIGHT, paint } from "./effects.js";
 import { DemoDevice } from "./demo.js";
@@ -16,7 +17,7 @@ const say = (key, warn) => { message = [key, warn]; $("status").textContent = ke
 const dirty = () => !!want && (!same(have, want) || have.light.brightness !== want.light.brightness || !!macroError);
 const fail = (e) => { console.error(e); say(e instanceof KbError && TEXT.en[e.code] ? e.code : "err_lost", true); };
 
-const readyText = () => demo ? "demoOn" : isDongle(board.device) ? "readyDongle" : "ready";
+const readyText = () => demo ? "demoOn" : board.device.bluetooth ? "readyBt" : isDongle(board.device) ? "readyDongle" : "ready";
 const first = (list) => list.find((d) => isBoard(d) && !isDongle(d)) || list.find(isBoard);   // the cable is faster
 
 // ---- address ----------------------------------------------------------------
@@ -39,7 +40,7 @@ addEventListener("hashchange", route);
 
 // ---- connection -------------------------------------------------------------
 async function start(device, isDemo) {
-  if (busy) return; busy = true; say("reading"); lock();
+  if (busy) return; busy = true; say(device.bluetooth ? "readingBt" : "reading"); lock();
   try {
     if (board) await board.close().catch(() => {});
     board = new Board(device); demo = isDemo;
@@ -121,7 +122,7 @@ function dropOnKey(at, what) {
 }
 
 // ---- drawing ----------------------------------------------------------------
-function lock() { for (const id of ["save", "discard", "connect", "connect2", "demo"]) $(id).disabled = busy || (id.startsWith("connect") && !navigator.hid); $("app").inert = busy; }
+function lock() { for (const id of ["save", "discard", "connect", "connect2", "demo", "bt", "bt2"]) $(id).disabled = busy || (id.startsWith("connect") && !navigator.hid); $("app").inert = busy; }
 function bar() { const on = dirty(); $("savebar").hidden = !on; $("save").disabled = busy || !!macroError; if (on) $("note").textContent = t(same(have, { ...want, light: have.light, features: have.features }) && !macroError ? "preview" : "unsaved"); }
 function draw() {
   document.documentElement.lang = lang;
@@ -229,11 +230,11 @@ function featurePanel() {
 
 // ---- start ------------------------------------------------------------------
 $("lang").append(...Object.entries(TEXT).map(([k, v]) => h("option", { value: k, textContent: v.lang, selected: k === lang }))); $("lang").onchange = (e) => { lang = e.target.value; draw(); };
-$("connect").onclick = $("connect2").onclick = connect; $("demo").onclick = () => { location.hash = "#/demo/" + section; }; $("save").onclick = save; $("discard").onclick = discard;
+$("connect").onclick = $("connect2").onclick = connect; $("bt").onclick = $("bt2").onclick = () => { $("bthelp").hidden = false; start(new BluetoothDevice(), false); }; $("demo").onclick = () => { location.hash = "#/demo/" + section; }; $("save").onclick = save; $("discard").onclick = discard;
 addEventListener("beforeunload", (e) => { if (dirty() && !demo) e.preventDefault(); });
 // Fn keys on the keyboard change the lights too, so read again when the page comes back.
 document.addEventListener("visibilitychange", async () => {
-  if (document.hidden || !board || busy || sending || dirty()) return; busy = true;
+  if (document.hidden || !board || board.device.bluetooth || busy || sending || dirty()) return; busy = true;
   try { const s = await board.readAll(); if (!dirty()) take(s); } catch (e) { fail(e); } busy = false; draw();
 });
 if (navigator.hid) {

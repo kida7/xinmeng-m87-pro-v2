@@ -2,7 +2,7 @@
 
 Dự án không chính thức cho bàn phím cơ ba chế độ Xinmeng (新盟) M87 Pro V2.
 
-**Trang cài đặt:** https://kida7.github.io/xinmeng-m87-pro-v2/ (Chrome hoặc Edge trên máy tính, cắm dây USB)
+**Trang cài đặt:** https://kida7.github.io/xinmeng-m87-pro-v2/ (Chrome hoặc Edge trên máy tính)
 
 Trang đọc mọi thứ từ chính bàn phím, ghi thẳng vào đó rồi đọc lại để đối chiếu. Không lưu gì trong trình duyệt.
 
@@ -19,7 +19,17 @@ Trang cần firmware QMK. Firmware gốc không có cách đọc bảng phím n�
 | --- | --- | --- |
 | Dây USB | Có | Có |
 | Dongle 2.4G | Có | Không |
-| Bluetooth | Không | Không |
+| Bluetooth | Có, từ v1.2.0, trên Windows (xem bên dưới) | Không |
+
+## Cài đặt qua Bluetooth (Windows)
+
+1. Bàn phím cần firmware v1.2.0 trở lên (nạp một lần bằng cáp) và đang nối Bluetooth với máy.
+2. Trên trang cài đặt bấm **Kết nối Bluetooth**, tải `m87-bluetooth.cmd`, mở nó và để cửa sổ đó mở.
+3. Bấm kết nối. Nếu Chrome hỏi quyền truy cập mạng nội bộ hoặc thiết bị trên máy này, chọn Cho phép.
+
+Bàn phím chạy pin tự ngủ sau vài phút không gõ: bấm một phím rồi thử lại. Lúc truyền, đèn Caps, Num, Scroll có thể nháy. Chậm hơn dây và dongle nhiều.
+
+Vì sao cần file riêng: qua Bluetooth bàn phím chỉ nhận được trạng thái đèn khóa, mà trang web không được điều khiển đèn đó. File không cài gì, không cần quyền quản trị, chỉ nghe trong máy (`127.0.0.1`) và chỉ nhận lệnh từ trang này.
 
 ## Tình trạng
 
@@ -27,8 +37,9 @@ Mọi thứ mới thử trên **một** bàn phím.
 
 | Phần | Đã kiểm tra | Chưa kiểm tra |
 | --- | --- | --- |
-| Firmware v1.1.0 | Nạp, checksum khớp, gõ phím | Ngủ và thức khi chạy pin lâu, các lô hàng khác |
+| Firmware v1.2.0 | Nạp, checksum khớp, gõ phím | Ngủ và thức khi chạy pin lâu, các lô hàng khác |
 | Cài đặt qua dây và dongle | Đọc, ghi, đọc lại, khôi phục trên bàn phím thật | |
+| Cài đặt qua Bluetooth | Đọc, ghi, đọc lại, khôi phục trên bàn phím thật; trang chạy trong Chromium qua cầu nối tới máy Windows; `m87-bluetooth.cmd` chạy không cần quyền quản trị | Chrome mở trực tiếp trên máy Windows đó |
 | Win + X khi không dây | Kiểm thử mã | Đo trực tiếp trên Windows |
 | Nạp và cập nhật từ trang web | Mã nạp của trang chạy trên bàn phím thật qua cầu nối, đối chiếu khớp hai lần; giao diện với bàn phím giả lập | Bấm trực tiếp trong Chrome |
 | Vào chế độ nạp từ firmware gốc | Đã làm được trên bàn phím thật bằng bản đầu của script | `m87-bootloader.cmd` và bản script rút gọn |
@@ -49,11 +60,11 @@ Vì sao phím zin cần file riêng: lệnh phải gửi tới giao diện USB s
 
 <details><summary>Cách khác: nạp bằng dòng lệnh</summary>
 
-Cần Python 3, usbipd-win và [SonixFlasherC](https://github.com/SonixQMK/SonixFlasherC/releases). Tải `m87-pro-v2-v1.1.0.bin` và `enter_bootloader.py` ở [trang phát hành](https://github.com/kida7/xinmeng-m87-pro-v2/releases/latest).
+Cần Python 3, usbipd-win và [SonixFlasherC](https://github.com/SonixQMK/SonixFlasherC/releases). Tải `m87-pro-v2-v1.2.0.bin` và `enter_bootloader.py` ở [trang phát hành](https://github.com/kida7/xinmeng-m87-pro-v2/releases/latest).
 
 1. Trong cửa sổ lệnh quyền quản trị: `python enter_bootloader.py`. Bàn phím hiện thành `0C45:7040`.
 2. `sonixflasher -v 0c45/7040 -i`. **Chỉ đi tiếp nếu là SN32F24XB, 64 KB.**
-3. `sonixflasher -v 0c45/7040 -f m87-pro-v2-v1.1.0.bin`. Không rút dây cho tới khi báo xong.
+3. `sonixflasher -v 0c45/7040 -f m87-pro-v2-v1.2.0.bin`. Không rút dây cho tới khi báo xong.
 </details>
 
 ## Firmware

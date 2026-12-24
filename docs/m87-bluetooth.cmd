@@ -1,0 +1,153 @@
+@echo off
+rem Lets the settings page reach an M87 Pro V2 that is connected by Bluetooth. Keep this window open while you change settings.
+rem It installs nothing, needs no administrator rights, and listens only on this computer (127.0.0.1:18087).
+rem How it works: notes/findings.md in https://github.com/kida7/xinmeng-m87-pro-v2
+title M87 Pro V2 - Bluetooth
+set "SELF=%~f0"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=[IO.File]::ReadAllText($env:SELF); iex $s.Substring($s.IndexOf('#POWER'+'SHELL#'))"
+if not defined M87_NO_PAUSE pause
+exit /b
+#POWERSHELL#
+$code = @'
+using System; using System.Collections.Generic; using System.IO; using System.Net; using System.Net.Sockets; using System.Runtime.InteropServices; using System.Text; using System.Threading; using Microsoft.Win32.SafeHandles;
+public static class M87 {
+  [StructLayout(LayoutKind.Sequential)] struct Iface { public int cb; public Guid g; public int f; public IntPtr r; }
+  [DllImport("setupapi.dll", CharSet=CharSet.Unicode)] static extern IntPtr SetupDiGetClassDevsW(ref Guid g, IntPtr e, IntPtr w, int f);
+  [DllImport("setupapi.dll")] static extern bool SetupDiEnumDeviceInterfaces(IntPtr s, IntPtr d, ref Guid g, int i, ref Iface x);
+  [DllImport("setupapi.dll", CharSet=CharSet.Unicode)] static extern bool SetupDiGetDeviceInterfaceDetailW(IntPtr s, ref Iface x, IntPtr b, int n, IntPtr r, IntPtr d);
+  [DllImport("setupapi.dll")] static extern bool SetupDiDestroyDeviceInfoList(IntPtr s);
+  [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] static extern SafeFileHandle CreateFileW(string p, uint a, int s, IntPtr q, int c, int f, IntPtr t);
+  [DllImport("kernel32.dll", SetLastError=true)] static extern bool DeviceIoControl(SafeFileHandle h, uint c, ushort[] i, int ni, ushort[] o, int no, out int n, IntPtr v);
+  [DllImport("hid.dll")] static extern bool HidD_GetPreparsedData(SafeFileHandle h, out IntPtr p);
+  [DllImport("hid.dll")] static extern bool HidD_FreePreparsedData(IntPtr p);
+  [DllImport("hid.dll")] static extern int HidP_GetCaps(IntPtr p, ushort[] c);
+  [DllImport("user32.dll")] static extern short GetKeyState(int k);
+  static readonly Guid HID = new Guid("4d1e55b2-f16f-11cf-88cb-001111000030"), KBD = new Guid("884b96c3-56ef-11d1-bc8c-00a0c91405dd");
+  public class Fail : Exception { public Fail(string s) : base(s) {} }
+
+  static List<string> Paths(Guid g) {
+    var l = new List<string>(); IntPtr s = SetupDiGetClassDevsW(ref g, IntPtr.Zero, IntPtr.Zero, 0x12), b = Marshal.AllocHGlobal(2048);
+    for (int i = 0; ; i++) {
+      var x = new Iface(); x.cb = Marshal.SizeOf(typeof(Iface));
+      if (!SetupDiEnumDeviceInterfaces(s, IntPtr.Zero, ref g, i, ref x)) break;
+      Marshal.WriteInt32(b, IntPtr.Size == 8 ? 8 : 6);
+      if (SetupDiGetDeviceInterfaceDetailW(s, ref x, b, 2048, IntPtr.Zero, IntPtr.Zero)) l.Add(Marshal.PtrToStringUni(new IntPtr(b.ToInt64() + 4)).ToLowerInvariant());
+    }
+    Marshal.FreeHGlobal(b); SetupDiDestroyDeviceInfoList(s); return l;
+  }
+  // The part of the path that names one Bluetooth keyboard, without the collection number
+  static string Unit(string p) { int a = p.IndexOf("_dev_"), b = p.IndexOf("&col", a < 0 ? 0 : a); return p.Contains("{00001812-") && p.Contains("05ac_pid&024f") && a > 0 && b > a ? p.Substring(a, b - a) : null; }
+
+  static SafeFileHandle leds; static FileStream input; static readonly object gate = new object();
+  static readonly Queue<ushort> got = new Queue<ushort>(); static int tag, shown; static DateTime lastUse; static bool dirty; static bool gone;
+
+  static void Close() { if (input != null) try { input.Close(); } catch {} if (leds != null) leds.Close(); input = null; leds = null; cache = settings = null; }
+  static void Open() {
+    if (leds != null && !gone) return;
+    Close(); bool seen = false; var hid = Paths(HID);
+    foreach (string k in Paths(KBD)) {
+      string u = Unit(k); if (u == null) continue; seen = true;
+      foreach (string p in hid) {
+        if (Unit(p) != u) continue;
+        var c = new ushort[32]; IntPtr pp;
+        using (var q = CreateFileW(p, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)) { if (q.IsInvalid || !HidD_GetPreparsedData(q, out pp)) continue; HidP_GetCaps(pp, c); HidD_FreePreparsedData(pp); }
+        if (c[0] != 1 || c[1] != 12 || c[2] != 3) continue;                      // consumer keys, 16 bits
+        leds = CreateFileW(k, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero); var h = CreateFileW(p, 0x80000000, 3, IntPtr.Zero, 3, 0x40000000, IntPtr.Zero);
+        if (leds.IsInvalid || h.IsInvalid) { Close(); continue; }
+        input = new FileStream(h, FileAccess.Read, 3, true); gone = false; var me = input;
+        var t = new Thread(delegate() { Listen(me); }); t.IsBackground = true; t.Start();
+        try { byte[] a = Talk(new byte[] { 0x0b, 0x4d, 0x38, 0x37 }, 2); if (a.Length > 6 && a[0] == 0x0b && a[1] == 0x4d) return; } catch (Fail) {}
+        Close();                                                                  // the other keyboard interface, or another model
+      }
+    }
+    throw new Fail(seen ? "old" : "none");
+  }
+  static void Listen(FileStream f) {
+    var b = new byte[3];
+    try { while (true) { int n = f.Read(b, 0, 3); if (n == 0) break; if (n == 3) lock (got) { got.Enqueue((ushort)(b[1] | b[2] << 8)); Monitor.Pulse(got); } } } catch {}
+    if (f == input) gone = true;
+  }
+  static ushort Crc(byte[] d, int n) { int c = 0xffff; for (int j = 0; j < n; j++) { c ^= d[j] << 8; for (int i = 0; i < 8; i++) c = (c & 0x8000) != 0 ? (c << 1 ^ 0x1021) & 0xffff : c << 1; } return (ushort)c; }
+  static void Leds(int v) { int n; if (!DeviceIoControl(leds, 0x000b0008, new ushort[] { 0, (ushort)v }, 4, null, 0, out n, IntPtr.Zero)) { gone = true; throw new Fail("lost"); } }
+  // Windows counts Scroll 1, Num 2, Caps 4; the keyboard counts Num 1, Caps 2, Scroll 4.
+  static int ToWin(int v) { return v >> 2 & 1 | (v & 3) << 1; }
+  static void Restore() { dirty = false; Leds((GetKeyState(0x91) & 1) | (GetKeyState(0x90) & 1) << 1 | (GetKeyState(0x14) & 1) << 2); }
+
+  static byte[] Talk(byte[] ask, int tries) {
+    for (int t = 0; t < tries; t++) {
+      tag = tag + 1 & 3; lock (got) got.Clear();
+      var f = new byte[ask.Length + 3]; f[0] = (byte)(tag << 6 | ask.Length); ask.CopyTo(f, 1); int c = Crc(f, ask.Length + 1); f[ask.Length + 1] = (byte)(c >> 8); f[ask.Length + 2] = (byte)c;
+      int v = shown; dirty = true; Leds(ToWin(v));                               // start from a known value, Windows may have changed it
+      v = v + 5 & 7; Leds(ToWin(v)); v = v + 6 & 7; Leds(ToWin(v));
+      foreach (byte b in f) for (int s = 6; s >= 0; s -= 2) { v = v + 1 + (b >> s & 3) & 7; Leds(ToWin(v)); } shown = v;
+      byte[] a = Answer(400 + f.Length * 60); lastUse = DateTime.UtcNow; if (a != null) return a;
+      if (gone) throw new Fail("lost");
+    }
+    throw new Fail("silent");
+  }
+  static byte[] Answer(int first) {
+    var r = new List<byte>(); int bits = 0, n = 0, last = -1, wait = first; bool on = false;
+    while (true) {
+      ushort u;
+      lock (got) { if (got.Count == 0 && !Monitor.Wait(got, wait)) return null; if (got.Count == 0) continue; u = got.Dequeue(); }
+      if (u == (0x7f00 | tag)) { on = true; wait = 700; continue; }
+      if (!on || (u & 0x8000) == 0) continue;
+      int g = u >> 14 & 1; if (g == last) continue; last = g;
+      bits |= (u & 0x3fff) << n; n += 14; while (n >= 8) { r.Add((byte)bits); bits >>= 8; n -= 8; }
+      if (r.Count >= r[0] + 3) { var a = r.ToArray(); if (Crc(a, a[0] + 3) != 0) return null; var o = new byte[a[0]]; Array.Copy(a, 1, o, 0, o.Length); return o; }
+    }
+  }
+
+  // Blocks are read ahead. Any other command, and time, makes what was read invalid.
+  static byte[] cache, settings; static int cacheCmd, cacheAt; static DateTime cacheTime, settingsTime; const int AHEAD = 196;
+  public static byte[] Ask(byte[] q) {
+    lock (gate) {
+      Open(); var o = new byte[32];
+      if ((q[0] == 0x12 || q[0] == 0x0e) && q[3] <= 28) {
+        int at = q[1] << 8 | q[2], n = q[3];
+        if (cache == null || cacheCmd != q[0] || at < cacheAt || at + n > cacheAt + cache.Length || (DateTime.UtcNow - cacheTime).TotalSeconds > 3) {
+          cache = null; var b = Talk(new byte[] { 0xb0, q[0], q[1], q[2], AHEAD }, 5); if (b.Length != AHEAD) throw new Fail("silent"); cache = b; cacheCmd = q[0]; cacheAt = at; cacheTime = DateTime.UtcNow;
+        }
+        Array.Copy(q, o, 4); Array.Copy(cache, at - cacheAt, o, 4, n); return o;
+      }
+      if (q[0] == 8 && (q[1] == 3 && q[2] >= 1 && q[2] <= 4 || q[1] == 0 && q[2] >= 1 && q[2] <= 13)) {
+        if (settings == null || (DateTime.UtcNow - settingsTime).TotalSeconds > 3) { settings = null; var b = Talk(new byte[] { 0xb0, 8 }, 5); if (b.Length != 34) throw new Fail("silent"); settings = b; settingsTime = DateTime.UtcNow; }
+        Array.Copy(q, o, 3); Array.Copy(settings, 2 * (q[1] == 3 ? q[2] - 1 : q[2] + 3), o, 3, 2); return o;
+      }
+      cache = settings = null; int len = 32; while (len > 1 && q[len - 1] == 0) len--;
+      var s = new byte[len]; Array.Copy(q, s, len); Talk(s, 5).CopyTo(o, 0); return o;
+    }
+  }
+  static void Idle() { while (true) { Thread.Sleep(100); if (dirty && (DateTime.UtcNow - lastUse).TotalMilliseconds > 400 && Monitor.TryEnter(gate)) try { if (dirty && leds != null) Restore(); } catch (Fail) { } finally { Monitor.Exit(gate); } } }
+
+  public const int PORT = 18087;
+  public static void Serve(string extra) {
+    var l = new TcpListener(IPAddress.Loopback, PORT); l.ExclusiveAddressUse = true; l.Start(); var i = new Thread(Idle); i.IsBackground = true; i.Start();
+    while (true) { var c = l.AcceptTcpClient(); ThreadPool.QueueUserWorkItem(delegate { try { using (c) One(c, extra); } catch {} }); }
+  }
+  static void One(TcpClient c, string extra) {
+    c.ReceiveTimeout = 5000; var s = c.GetStream(); var h = new StringBuilder(); int b;
+    while (h.Length < 8192 && (b = s.ReadByte()) >= 0) { h.Append((char)b); if (b == '\n' && h.ToString().EndsWith("\r\n\r\n")) break; }
+    string[] lines = h.ToString().Split(new[] { "\r\n" }, StringSplitOptions.None); string origin = "", host = ""; int size = 0;
+    foreach (string x in lines) { int j = x.IndexOf(':'); if (j < 0) continue; string n = x.Substring(0, j).ToLowerInvariant(), v = x.Substring(j + 1).Trim(); if (n == "origin") origin = v; if (n == "host") host = v; if (n == "content-length") int.TryParse(v, out size); }
+    // Only the settings page may talk to the keyboard, whatever else is open in the browser.
+    bool ok = host == "127.0.0.1:" + PORT && (origin == "https://kida7.github.io" || (extra != null && origin == extra));
+    string status = "403 Forbidden", body = "";
+    if (ok && lines[0].StartsWith("OPTIONS ")) status = "204 No Content";
+    else if (ok && lines[0].StartsWith("POST /ask ") && size == 64) {
+      var t = new byte[64]; int a = 0, r; while (a < 64 && (r = s.Read(t, a, 64 - a)) > 0) a += r;
+      try { var q = new byte[32]; for (int j = 0; j < 32; j++) q[j] = Convert.ToByte(Encoding.ASCII.GetString(t, j * 2, 2), 16); body = BitConverter.ToString(Ask(q)).Replace("-", ""); status = "200 OK"; }
+      catch (Fail e) { body = e.Message; status = "503 Service Unavailable"; }
+      catch (FormatException) { status = "400 Bad Request"; }
+    } else if (ok) status = "404 Not Found";
+    string head = "HTTP/1.1 " + status + "\r\nContent-Type: text/plain\r\nContent-Length: " + body.Length + "\r\nCache-Control: no-store\r\nVary: Origin\r\nConnection: close\r\n";
+    if (ok) head += "Access-Control-Allow-Origin: " + origin + "\r\nAccess-Control-Allow-Methods: POST\r\nAccess-Control-Allow-Private-Network: true\r\nAccess-Control-Allow-Local-Network: true\r\n";
+    var z = Encoding.ASCII.GetBytes(head + "\r\n" + body); s.Write(z, 0, z.Length); s.Flush(); c.Client.Shutdown(SocketShutdown.Send);
+  }
+}
+'@
+try { Add-Type -TypeDefinition $code -Language CSharp } catch { Write-Host $_; return }
+Write-Host 'M87 Pro V2 - Bluetooth'
+Write-Host 'San sang. De cua so nay mo, quay lai trang cai dat va bam "Bluetooth". Dong cua so khi xong.'
+Write-Host 'Ready. Keep this window open, go back to the settings page and press "Bluetooth". Close it when you are done.'
+try { [M87]::Serve($env:M87_ORIGIN) } catch { Write-Host "Port $([M87]::PORT): $($_.Exception.InnerException.Message)" }

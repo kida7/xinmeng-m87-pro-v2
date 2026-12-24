@@ -21,9 +21,13 @@ Tham khảo: qpneruy/AttackShark-M87-QMK (GPL-2.0+), SonixQMK/SonixFlasherC, igo
 - Giả thuyết, chưa đo: hai gói tới hai bàn phím khác nhau, Windows lặp phím theo từng bàn phím, nên Win được lặp lại sau X và khi nhả thì mở Start.
 - Đã sửa trong firmware v1.0.0 (dồn vào `A1`). Với v2.2.0: tắt NKRO (keycode `0x7013`, lưu trong EEPROM) thì mọi thứ đi chung trong `A1`.
 
-## Bluetooth: không cài đặt, không nạp được
+## Bluetooth: cài đặt được, không nạp được
 
-- Đo ngày 2026-12-23 khi nối Bluetooth: 7 nhóm HID (phím, chuột, âm lượng, hệ thống), không nhóm nào thuộc nhà sản xuất. Đường xuống duy nhất là 1 byte đèn khóa của bàn phím, mà WebHID chặn bàn phím.
-- Dịch vụ GATT `FEE0/FEE1` (đọc, ghi) có vẻ là cổng OTA của WCH cho riêng CH582F. Chưa thử ghi, vì có thể làm hỏng chip sóng.
-- Muốn có cài đặt qua Bluetooth thì phải sửa firmware CH582F, thứ chúng tôi không có mã nguồn.
+Đo ngày 2026-12-23 trên một bàn phím, Windows.
+
+- Khi nối Bluetooth có 7 nhóm HID (phím, chuột, âm lượng, hệ thống), không nhóm nào thuộc nhà sản xuất. Đường xuống duy nhất là 1 byte đèn khóa của bàn phím, mà WebHID chặn bàn phím.
+- Dịch vụ GATT `FEE0/FEE1` của CH582F nhận lệnh ghi nhưng đọc ra rỗng, không trả lời lệnh hỏi thông tin OTA của WCH, và không byte nào tới SN32. Chưa từng gửi lệnh xóa hay ghi flash.
+- **Xuống:** `IOCTL_KEYBOARD_SET_INDICATORS` lên giao diện bàn phím, 3 đèn là 3 bit mỗi lần, khoảng 7,5 ms một lần, 300/300 tới nơi. Trạng thái Caps, Num, Scroll thật của Windows không đổi. Mỗi ký hiệu là hiệu với giá trị trước (mod 8): 5 rồi 6 mở khung, 1 đến 4 mang 2 bit. Khung: `<thẻ 2 bit, dài 6 bit><dữ liệu><CRC16>`.
+- **Lên:** mã consumer không ai dùng: `7F00|thẻ` mở đầu, rồi `8000|đảo<<14|14 bit` chứa `<dài><dữ liệu><CRC16>`, cuối cùng `0000`. Chờ CH582F xác nhận giữa hai gói.
+- `B0 <lệnh> <cao> <thấp> <số byte>` đọc cả khối thay vì từng gói 28 byte.
 - Nạp SN32: bộ nạp trong ROM chỉ dùng USB.

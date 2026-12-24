@@ -106,3 +106,16 @@ test("tells the keyboards apart and reads the version", async () => {
   assert.equal(await version({ ask: async () => { throw Object.assign(new Error(), { code: "err_unsupported" }); } }), null);
   await assert.rejects(version({ ask: async () => { throw Object.assign(new Error(), { code: "err_silent" }); } }));
 });
+
+test("over Bluetooth: the same reading and saving through the helper, only what changed is written", async () => {
+  const { BluetoothDevice, HELPER } = await import("../docs/bluetooth.js"), demo = new DemoDevice(), seen = []; demo.opened = true;
+  const answer = (status, text) => ({ ok: status === 200, status, text: async () => text });
+  const d = new BluetoothDevice(async (url, o) => {
+    assert.equal(url, HELPER); assert.match(o.body, /^[0-9a-f]{64}$/); const q = Uint8Array.from(o.body.match(/../g), (h) => parseInt(h, 16)); seen.push(q[0]);
+    return new Promise((r) => { demo.addEventListener("inputreport", (e) => r(answer(200, Buffer.from(e.data.buffer).toString("hex").toUpperCase())), { once: true }); demo.sendReport(0, q); });
+  }), k = new Board(d); await k.open();
+  const have = await k.readAll(), want = copy(have); want.features.socd = 1; want.keys[5] = 4; seen.length = 0;
+  assert.ok(same(await k.save(have, want), want)); assert.deepEqual(seen.filter((c) => [5, 7, 9, 15].includes(c)), [5, 7, 9]); assert.deepEqual(demo.commits, [0]);
+  for (const [text, code] of [["none", "bt_none"], ["old", "bt_old"], ["silent", "bt_silent"], ["lost", "err_lost"]]) { d.fetcher = async () => answer(503, text); await assert.rejects(k.info(), { code }); assert.ok(TEXT.en[code]); }
+  d.fetcher = async () => { throw new TypeError("Failed to fetch"); }; await assert.rejects(k.info(), { code: "bt_helper" });
+});

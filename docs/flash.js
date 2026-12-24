@@ -2,7 +2,7 @@
 // Protocol as in SonixQMK/SonixFlasherC: 64 byte feature reports, [command, AA, 55, 0, ...], the answer has FA FA FA FA at 4.
 import { isBoard } from "./protocol.js";
 export const BOOT = { vendorId: 0x0c45, productId: 0x7040 };
-export const FIRMWARE = { name: "m87-pro-v2-v1.1.0.hex", version: "1.1.0", sha256: "bbb73653d3f42caf7252e357387d4b848ded8cffbcf0cdb4807b35fd84e5ab31", size: 65536 };
+export const FIRMWARE = { name: "m87-pro-v2-v1.2.0.hex", version: "1.2.0", sha256: "7635375a676891e63d7c8b94985e3414d4c090af4b019c4c8e0273c7b33cfe02", size: 65536 };
 const VERSION = 1, SECURITY = 3, PROGRAM = 5, CHECKSUM = 6, RESTART = 7, SIZE = 64;
 export class FlashError extends Error { constructor(code, detail = "") { super(`${code} ${detail}`); this.code = code; } }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)), hex = (v) => "0x" + v.toString(16).padStart(4, "0");
