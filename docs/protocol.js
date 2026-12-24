@@ -39,10 +39,10 @@ export class Board {
         let timer;
         const reply = new Promise((done, fail) => {
           this.waiting = { head: bytes.slice(0, match), done, fail };
-          timer = setTimeout(() => fail(new KbError("err_silent")), this.timeout);
+          timer = setTimeout(() => fail(new KbError(this.device.bluetooth ? "bt_timeout" : "err_silent")), this.timeout);
         });
         reply.catch(() => {});
-        try { await this.device.sendReport(0, out); return await reply; }
+        try { const sent = this.device.sendReport(0, out); await Promise.race([sent, reply]); return await reply; }   // a send that never ends (Chrome is waiting for a permission) must not hang the page
         catch (e) { error = e; if (e.code === "err_unsupported") throw e; }
         finally { clearTimeout(timer); this.waiting = null; }
       }

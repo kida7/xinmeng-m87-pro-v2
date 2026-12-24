@@ -4,13 +4,14 @@ import { BluetoothDevice } from "./bluetooth.js";
 import { TEXT } from "./i18n.js";
 import { GROUPS as FX, OWN_COLORS, HEIGHT, paint } from "./effects.js";
 import { DemoDevice } from "./demo.js";
+import { FIRMWARE, version } from "./flash.js";
 
 const $ = (id) => document.getElementById(id);
 const h = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(props)) k in e && k !== "list" ? e[k] = v : e.setAttribute(k, v); e.append(...kids.flat(Infinity).filter((x) => x != null && x !== false)); return e; };
 let lang = (navigator.language || "vi").startsWith("vi") ? "vi" : "en";
 const t = (key, n) => (TEXT[lang][key] ?? key).replace("{n}", n);
 
-let board = null, have = null, want = null, demo = false, busy = false;
+let board = null, have = null, want = null, demo = false, busy = false, installed;   // installed: firmware version, null = older than 1.1.0, undefined = unknown
 let section = "keys", layer = 0, chosen = KEYS[0].at, group = "chars", texts = [], macroError = null, message = ["", 0];
 
 const say = (key, warn) => { message = [key, warn]; $("status").textContent = key ? t(key) : ""; $("status").classList.toggle("warn", !!warn); };
@@ -21,8 +22,8 @@ const readyText = () => demo ? "demoOn" : board.device.bluetooth ? "readyBt" : i
 const first = (list) => list.find((d) => isBoard(d) && !isDongle(d)) || list.find(isBoard);   // the cable is faster
 
 // ---- address ----------------------------------------------------------------
-// #/keys, #/keys/2 (layer), #/macros, #/light, #/features; #/demo/... is the same with the pretend keyboard.
-const SECTIONS = ["keys", "macros", "light", "features"];
+// #/keys, #/keys/2 (layer), #/macros, #/light, #/features, #/firmware; #/demo/... is the same with the pretend keyboard.
+const SECTIONS = ["keys", "macros", "light", "features", "firmware"];
 function address() {
   const p = location.hash.replace(/^#\/?/, "").split("/"), pretend = p[0] === "demo"; if (pretend) p.shift();
   return { pretend, section: SECTIONS.includes(p[0]) ? p[0] : "keys", layer: p[0] === "keys" && /^\d+$/.test(p[1] ?? "") ? +p[1] : 0 };
@@ -41,14 +42,16 @@ addEventListener("hashchange", route);
 // ---- connection -------------------------------------------------------------
 async function start(device, isDemo) {
   if (busy) return; busy = true; say(device.bluetooth ? "readingBt" : "reading"); lock();
+  const hint = device.bluetooth && setTimeout(() => say("bt_wait"), 4000); device.addEventListener("inputreport", () => { clearTimeout(hint); if (message[0] === "bt_wait") say("readingBt"); }, { once: true });
   try {
     if (board) await board.close().catch(() => {});
     board = new Board(device); demo = isDemo;
     try { await board.open(); } catch { throw new KbError("err_open"); }
-    take(await board.readAll()); say(readyText());
+    take(await board.readAll()); installed = demo ? FIRMWARE.version : await version(board).catch(() => undefined); say(readyText());
     $("welcome").hidden = true; $("app").hidden = false;
     layer = Math.min(layer, want.info.layers - 1); settle();
   } catch (e) { board?.close().catch(() => {}); board = null; gone(); fail(e.code === "err_silent" && isDongle(device) ? new KbError("err_dongle") : e); }
+  clearTimeout(hint);
   busy = false; draw();
 }
 function take(state) { have = state; want = copy(state); texts = macrosOut(state.macros, state.info.macros); macroError = null; }
@@ -56,6 +59,11 @@ function gone() { have = want = null; $("welcome").hidden = false; $("app").hidd
 async function connect() {
   let list; try { list = await navigator.hid.requestDevice({ filters: [FILTER, DONGLE] }); } catch { return; }
   const d = first(list); if (d) start(d, false); else if (!board) say("needCable", true);
+}
+async function disconnect() {
+  if (busy || dirty() && !confirm(t("leave"))) return;
+  if (dirty()) await discard();
+  await board?.close().catch(() => {}); board = null; gone(); say(""); draw();
 }
 async function save() {
   if (busy || macroError || !dirty()) return; busy = true; say("saving"); lock();
@@ -128,12 +136,13 @@ function draw() {
   document.documentElement.lang = lang;
   for (const e of document.querySelectorAll("[data-t]")) e.textContent = t(e.dataset.t);
   document.title = want ? `${t(section)} – M87 Pro V2` : "M87 Pro V2";
+  const on = !!want && !demo; $("connect").textContent = t(on ? "disconnect" : "connect"); $("connect").classList.toggle("main", !on);
   say(...message); lock(); bar(); if (!want) return;
   $("nav").replaceChildren(...SECTIONS.map((s) => h("button", { textContent: t(s), onclick: () => go(s), ...(s === section ? { "aria-current": "page" } : {}) })));
   const keys = section === "keys"; $("board").hidden = $("top").hidden = !keys;
-  $("panel").className = section === "keys" ? "" : section === "macros" ? "one" : section === "light" ? "" : "even";
+  $("panel").className = section === "keys" ? "" : section === "macros" || section === "firmware" ? "one" : section === "light" ? "" : "even";
   if (keys) drawBoard();
-  $("panel").replaceChildren(...{ keys: keyPanel, macros: macroPanel, light: lightPanel, features: featurePanel }[section]());
+  $("panel").replaceChildren(...{ keys: keyPanel, macros: macroPanel, light: lightPanel, features: featurePanel, firmware: firmwarePanel }[section]());
 }
 const layerName = (l) => l < 2 ? t("layer" + l) : t("layer_n", l);
 const index = () => layer * PER_LAYER + chosen;
@@ -228,9 +237,16 @@ function featurePanel() {
   card(h("h2", { textContent: t("power") }), toggle("eco"), !!f.eco && slider(t("f_ecoMinutes"), f.ecoMinutes, 1, 10, (v) => live("features", "ecoMinutes", v)), h("p", { className: "help", textContent: t("batteryNote") }))];
 }
 
+function firmwarePanel() {
+  const latest = installed === FIRMWARE.version;
+  return [card(h("h2", { textContent: "Firmware" }),
+    h("p", {}, t("fw_now") + " ", h("b", { textContent: installed ? "v" + installed : t(installed === null ? "fw_old" : "fw_unknown") })), h("p", {}, t("fw_latest") + " ", h("b", { textContent: "v" + FIRMWARE.version })),
+    installed !== undefined && h("p", { textContent: t(latest ? "fw_uptodate" : "fw_update") }), h("p", {}, h("a", { href: "flash.html", className: "btn", textContent: t(latest ? "up_open" : "up_go") })), h("p", { className: "help", textContent: t("fw_cable") }))];
+}
+
 // ---- start ------------------------------------------------------------------
 $("lang").append(...Object.entries(TEXT).map(([k, v]) => h("option", { value: k, textContent: v.lang, selected: k === lang }))); $("lang").onchange = (e) => { lang = e.target.value; draw(); };
-$("connect").onclick = $("connect2").onclick = connect; $("bt").onclick = $("bt2").onclick = () => { $("bthelp").hidden = false; start(new BluetoothDevice(), false); }; $("demo").onclick = () => { location.hash = "#/demo/" + section; }; $("save").onclick = save; $("discard").onclick = discard;
+$("connect").onclick = () => want && !demo ? disconnect() : connect(); $("connect2").onclick = connect; $("bt").onclick = $("bt2").onclick = () => { $("bthelp").hidden = false; start(new BluetoothDevice(), false); }; $("demo").onclick = () => { location.hash = "#/demo/" + section; }; $("save").onclick = save; $("discard").onclick = discard;
 addEventListener("beforeunload", (e) => { if (dirty() && !demo) e.preventDefault(); });
 // Fn keys on the keyboard change the lights too, so read again when the page comes back.
 document.addEventListener("visibilitychange", async () => {

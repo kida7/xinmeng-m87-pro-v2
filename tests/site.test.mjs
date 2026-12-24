@@ -119,3 +119,9 @@ test("over Bluetooth: the same reading and saving through the helper, only what 
   for (const [text, code] of [["none", "bt_none"], ["old", "bt_old"], ["silent", "bt_silent"], ["lost", "err_lost"]]) { d.fetcher = async () => answer(503, text); await assert.rejects(k.info(), { code }); assert.ok(TEXT.en[code]); }
   d.fetcher = async () => { throw new TypeError("Failed to fetch"); }; await assert.rejects(k.info(), { code: "bt_helper" });
 });
+test("a send that never ends is given up, so the page cannot hang", async () => {
+  for (const [bluetooth, code] of [[true, "bt_timeout"], [false, "err_silent"]]) {
+    const d = Object.assign(new EventTarget(), { bluetooth, opened: true, sendReport: () => new Promise(() => {}) }), k = new Board(d, { timeout: 20, tries: 2 });
+    await k.open(); await assert.rejects(k.info(), { code }); assert.ok(TEXT.vi[code] && TEXT.en[code]);
+  }
+});
