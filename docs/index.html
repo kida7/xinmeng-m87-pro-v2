@@ -3,24 +3,24 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>M87 Pro V2</title>
-<meta name="theme-color" content="#1b1f26">
+<meta name="theme-color" content="#1b1f23">
 <link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <strong>M87 Pro V2</strong>
-  <p id="status" role="status"></p>
-  <select id="lang" aria-label="Language"></select>
-  <button id="connect" class="main" data-t="connect"></button>
-</header>
-<section id="welcome"><h1 data-t="welcome"></h1><p data-t="intro"></p>
+<header><strong>M87 Pro V2</strong><nav id="nav"></nav><div class="seg" id="lang" role="group"></div></header>
+<div id="shell">
+<section id="stage">
+  <div class="who"><h1 id="model"></h1><p id="link"></p><span id="battery"></span><button id="connect"></button><button id="off" data-t="disconnect"></button></div>
+  <div class="pan"><div id="kb"><img src="img/m87-pro-v2.webp" alt="M87 Pro V2"><canvas id="glow" width="570" height="216" aria-hidden="true"></canvas><div id="board"></div></div></div>
+</section>
+<section id="side"><p id="status" role="status"></p>
+<div id="welcome" class="card"><h1 data-t="welcome"></h1><p data-t="intro"></p>
   <div class="row"><button id="connect2" class="main" data-t="connect"></button><button id="pick" data-t="pick" hidden></button><button id="bt" data-t="bt"></button><button id="demo" data-t="demo"></button></div>
   <p><a href="flash.html" data-t="fw_link"></a> · <a href="https://github.com/kida7/xinmeng-m87-pro-v2#readme" data-t="howto"></a></p>
   <div id="bthelp" class="card" hidden><h2 data-t="bt_title"></h2><ol><li data-t="bt_step1"></li><li><a href="m87-bluetooth.cmd" download data-t="bt_get"></a><br><span data-t="bt_step2"></span></li><li data-t="bt_step3"></li></ol>
-    <p><button id="bt2" data-t="bt_try"></button></p><p class="help" data-t="bt_why"></p></div></section>
-<div id="app" hidden>
-  <nav id="nav"></nav>
-  <main><div id="top" class="row"></div><div id="board"></div><div id="panel"></div></main>
+    <p><button id="bt2" data-t="bt_try"></button></p><p class="help" data-t="bt_why"></p></div></div>
+<div id="app" hidden><div id="top" class="row"></div><div id="panel"></div></div>
+</section>
 </div>
 <footer id="savebar" hidden><span id="note"></span><button id="discard" data-t="discard"></button><button id="save" class="main" data-t="save"></button></footer>
 <script type="module" src="app.js"></script>

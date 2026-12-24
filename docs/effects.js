@@ -44,13 +44,14 @@ function color(e, { i, x, y }, t, h, s, speed, hits) {
     default: return [0, 0, 0];
   }
 }
-export function paint(canvas, light, t, effect = light.effect, dim = 1) {
-  const g = canvas.getContext("2d"), u = canvas.width / 18.5, hits = presses(t), gap = Math.max(1, u * .08);
+export function paint(canvas, light, t, effect = light.effect, dim = 1, place = null, width = 0) {   // place: draw on the photo, at these rectangles
+  const g = canvas.getContext("2d"), u = canvas.width / 18.5, floor = place ? 0 : 38, hits = presses(t), gap = Math.max(1, u * .08);
   g.clearRect(0, 0, canvas.width, canvas.height);
   for (const led of LEDS) {
     const [h, s, v] = color(effect, led, t, light.color[0], light.color[1], light.speed, hits), a = s / 255, b = v / 255 * dim, hue = byte(h) / 255 * 6;
-    const f = (n) => { const k = (n + hue) % 6; return 38 + 217 * b * (1 - a * Math.max(0, Math.min(k, 4 - k, 1))); };
+    const f = (n) => { const k = (n + hue) % 6; return floor + (255 - floor) * b * (1 - a * Math.max(0, Math.min(k, 4 - k, 1))); };
     g.fillStyle = `rgb(${f(5)},${f(3)},${f(1)})`;
+    if (place) { g.fillRect(...place(led.k).map((v) => v * canvas.width / width)); continue; }
     g.beginPath(); g.roundRect(led.k.x * u + gap / 2, (led.k.y + (led.k.y ? .25 : 0)) * u + gap / 2, led.k.w * u - gap, u - gap, u * .16); g.fill();
   }
 }

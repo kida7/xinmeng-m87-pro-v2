@@ -7,8 +7,10 @@
 <link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><strong>M87 Pro V2</strong><p id="status"></p><select id="lang" aria-label="Language"></select><a href="./" data-t="fw_back"></a></header>
+<header><strong>M87 Pro V2</strong><nav><a href="./" data-t="fw_back"></a></nav><div class="seg" id="lang" role="group"></div></header>
 <main class="flash">
+  <div id="stage"><img src="img/m87-pro-v2.webp" alt="M87 Pro V2"></div>
+  <div>
   <h1 data-t="fw_title"></h1><p data-t="fw_intro"></p>
   <section class="card"><h2 data-t="fw_before"></h2><ul><li data-t="fw_risk1"></li><li data-t="fw_risk2"></li><li data-t="fw_risk3"></li></ul>
     <label class="sw"><input type="checkbox" id="agree"><span data-t="fw_agree"></span></label></section>
@@ -16,6 +18,7 @@
     <div class="row"><button id="go" class="main" disabled></button></div>
     <progress id="bar" max="1" value="0" hidden></progress><p id="result" role="status"></p><p id="detail" class="help"></p>
     <div id="stock" hidden><p data-t="fw_stock_help"></p><p><a id="helper" href="m87-bootloader.cmd" download data-t="fw_helper"></a></p><p class="help" data-t="fw_why"></p></div></section>
+  </div>
 </main>
 <script type="module" src="flash-page.js"></script>
 </body>

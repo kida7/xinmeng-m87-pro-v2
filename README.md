@@ -117,4 +117,4 @@ Dựa trên [qpneruy/AttackShark-M87-QMK](https://github.com/qpneruy/AttackShark
 
 ## Ghi công
 
-Firmware: qpneruy và QMK / SonixQMK. Công cụ nạp: SonixQMK.
+Firmware: qpneruy và QMK / SonixQMK. Công cụ nạp: SonixQMK. Phông chữ: Be Vietnam Pro và Saira (giấy phép OFL, xem `docs/font/`). Ảnh bàn phím lấy từ [trang bán hàng của Kabyz Tech](https://kabyztech.com/product/xinmeng-m87-pro-v2-mechanical-keyboard-gradient-black/), bản quyền thuộc về chủ ảnh.

@@ -3,6 +3,7 @@ import { KEYS, GROUPS, MODS, layerCodes, split, join, isPlain, label, factory, m
 import { BluetoothDevice, running, arrives, launch, denied } from "./bluetooth.js";
 import { TEXT } from "./i18n.js";
 import { GROUPS as FX, OWN_COLORS, HEIGHT, paint } from "./effects.js";
+import { W, place, put } from "./photo.js";
 import { DemoDevice } from "./demo.js";
 import { FIRMWARE, version } from "./flash.js";
 
@@ -41,7 +42,7 @@ addEventListener("hashchange", route);
 
 // ---- connection -------------------------------------------------------------
 /** Reads the keyboard and shows it. Returns what went wrong, or null. */
-async function start(device, isDemo) {
+async function start(device, isDemo) { off = false;
   if (busy) return null; let error = null; busy = true; say(device.bluetooth ? "readingBt" : "reading"); lock();
   const hint = device.bluetooth && setTimeout(() => say("bt_wait"), 4000); device.addEventListener("inputreport", () => { clearTimeout(hint); if (message[0] === "bt_wait") say("readingBt"); }, { once: true });
   try {
@@ -94,10 +95,11 @@ async function setup() {
   const over = () => !!want || $("bthelp").hidden, found = await arrives(1800000, { each: 60000, pause: 1500, stop: over }); watching = false;
   if (found && !over() && !busy && !finding) overBluetooth();
 }
+let off = false;                                                         // the user let the keyboard go: wait for Connect
 async function disconnect() {
   if (busy || dirty() && !confirm(t("leave"))) return;
   if (dirty()) await discard();
-  await board?.close().catch(() => {}); board = null; gone(); say(""); draw();
+  off = true; await board?.close().catch(() => {}); board = null; gone(); say(""); draw();
 }
 async function save() {
   if (busy || macroError || !dirty()) return; busy = true; say("saving"); lock();
@@ -164,18 +166,22 @@ function dropOnKey(at, what) {
 }
 
 // ---- drawing ----------------------------------------------------------------
-function lock() { for (const id of ["save", "discard", "connect", "connect2", "demo", "bt", "bt2", "pick"]) $(id).disabled = busy || finding || (id.startsWith("connect") && !navigator.hid && !program.seen); $("app").inert = busy; }
+function lock() { for (const id of ["save", "discard", "connect", "connect2", "demo", "bt", "bt2", "pick"]) $(id).disabled = busy || finding || (id.startsWith("connect") && !navigator.hid && !program.seen); $("app").inert = $("nav").inert = $("kb").inert = busy; $("off").disabled = busy; }
 function bar() { const on = dirty(); $("savebar").hidden = !on; $("save").disabled = busy || !!macroError; if (on) $("note").textContent = t(same(have, { ...want, light: have.light, features: have.features }) && !macroError ? "preview" : "unsaved"); }
 function draw() {
   document.documentElement.lang = lang;
   for (const e of document.querySelectorAll("[data-t]")) e.textContent = t(e.dataset.t);
   document.title = want ? `${t(section)} – M87 Pro V2` : "M87 Pro V2";
-  const on = !!want && !demo; $("connect").textContent = t(on ? "disconnect" : "connect"); $("connect").classList.toggle("main", !on);
-  say(...message); lock(); bar(); if (!want) return;
+  $("connect").textContent = t("connect"); $("connect").classList.add("main"); $("connect").hidden = !want || !demo; $("off").hidden = !want; $("off").textContent = t(demo ? "off_demo" : "disconnect");
+  $("model").textContent = want ? "M87 Pro V2" : t("link_off"); $("link").textContent = !want ? "" : demo ? t("link_demo") : board?.device.bluetooth ? "Bluetooth" : isDongle(board.device) ? "Dongle 2.4G" : t("link_usb"); $("battery").textContent = want && installed && !demo ? "Firmware v" + installed : "";
+  if (!!want !== shown) { shown = !!want; if (shown) { $("stage").classList.add("fresh"); setTimeout(() => $("stage").classList.remove("fresh"), 700); } }
+  $("lang").replaceChildren(...Object.entries(TEXT).map(([k, v]) => h("button", { textContent: k.toUpperCase(), title: v.lang, "aria-pressed": k === lang, onclick() { lang = k; draw(); } })));
+  const lit = !want || section === "light"; $("kb").classList.toggle("lit", lit); if (lit) shine();
+  say(...message); lock(); bar(); if (!want) { $("nav").replaceChildren(); $("board").replaceChildren(); $("stage").classList.remove("stick"); return; }
   $("nav").replaceChildren(...SECTIONS.map((s) => h("button", { textContent: t(s), onclick: () => go(s), ...(s === section ? { "aria-current": "page" } : {}) })));
-  const keys = section === "keys"; $("board").hidden = $("top").hidden = !keys;
+  const keys = section === "keys"; $("top").hidden = $("board").inert = !keys; $("stage").classList.toggle("stick", keys || section === "light");
   $("panel").className = section === "keys" ? "" : section === "macros" || section === "firmware" ? "one" : section === "light" ? "" : "even";
-  if (keys) drawBoard();
+  drawBoard();
   $("panel").replaceChildren(...{ keys: keyPanel, macros: macroPanel, light: lightPanel, features: featurePanel, firmware: firmwarePanel }[section]());
 }
 const layerName = (l) => l < 2 ? t("layer" + l) : t("layer_n", l);
@@ -184,13 +190,16 @@ function drawBoard() {
   $("top").replaceChildren(h("div", { className: "seg", role: "group" }, Array.from({ length: want.info.layers }, (_, l) => h("button", { textContent: layerName(l), "aria-pressed": l === layer, onclick: () => go("keys", l) }))),
     target(h("div", { className: "bin", textContent: t("bin") }), (w) => { chosen = w.at; set(factory(layer, w.at)); }, (w) => w.at !== undefined),
     h("button", { textContent: t("resetLayer"), onclick() { for (const k of KEYS) want.keys[layer * PER_LAYER + k.at] = factory(layer, k.at); draw(); } }));
+  const SHORT = { "Print Screen": "PrtSc", "Scroll Lock": "ScrLk", "Page Up": "PgUp", "Page Down": "PgDn", Insert: "Ins", Delete: "Del", "Caps Lock": "Caps", Pause: "Pause" };   // what fits on a cap
+  const shownLayer = section === "keys" ? layer : 0;
   $("board").replaceChildren(...KEYS.map((k) => {
-    const i = layer * PER_LAYER + k.at, c = want.keys[i], name = label(c, t);
+    const i = shownLayer * PER_LAYER + k.at, c = want.keys[i], name = label(c, t);
     const under = c === 1 ? label(want.keys[k.at], t) : "";
+    const shown = SHORT[under || name] ?? (under || name);
     const b = h("button", { title: under ? `${name} ${under}` : name, "aria-pressed": k.at === chosen, onclick() { chosen = k.at; draw(); $("board").querySelector("[aria-pressed=true]")?.focus(); },
-      className: "key" + (k.y ? "" : " r0") + (c === 1 ? " pass" : c !== factory(layer, k.at) ? " custom" : "") + (c !== have.keys[i] ? " changed" : "") },
-      h("b", { textContent: under || name, className: (under || name).length > 5 ? "long" : "" }));
-    b.style.gridColumn = `${Math.round(k.x * 4) + 1}/span ${Math.round(k.w * 4)}`; b.style.gridRow = k.y + 1;
+      className: "key r" + k.y + (c === 1 ? " pass" : c !== factory(shownLayer, k.at) ? " custom" : "") + (c !== have.keys[i] ? " changed" : "") },
+      h("b", { textContent: shown, className: shown.length > (k.w < 1.5 ? 5 : k.w < 2 ? 6 : 9) ? "long" : "" }));
+    put(b, k);
     return target(source(b, { at: k.at, text: under || name }), (w) => dropOnKey(k.at, w), (w) => w.at !== k.at && (!w.mod || withMod(c, w.mod) !== null));
   }));
 }
@@ -206,14 +215,14 @@ function keyPanel() {
     h("div", { className: "row" }, c !== f && h("button", { textContent: t("toFactory"), onclick: () => set(f) }), layer > 0 && c !== 1 && h("button", { textContent: t("same"), onclick: () => set(1) }), c !== 0 && h("button", { textContent: t("disable"), onclick: () => set(0) })),
     plain && s.base < 0xe0 && [h("h3", { textContent: t("withMods") }), h("div", { className: "row" }, MODS.map(([bit, n]) => source(h("button", { className: "chip", textContent: n, "aria-pressed": !!(mods & bit), onclick: () => { const m = mods ^ bit; set(join({ base: s.base, mods: m && m | (right ? 16 : 0), hold: "" })); } }), { mod: bit, text: "+" + n }))),
       mods > 0 && h("label", { className: "sw" }, h("input", { type: "checkbox", checked: right, onchange: () => set(join({ base: s.base, mods: s.mods ^ 16, hold: "" })) }), h("span", { textContent: t("right") }))],
-    plain && h("label", { className: "f" }, h("h3", { textContent: t("hold") }), choose([["", t("holdNone")], ...MODS.map(([b, n]) => ["m" + b, n]), ...Array.from({ length: want.info.layers - 1 }, (_, l) => ["l" + (l + 1), layerName(l + 1)])], s.hold, (v) => set(join({ base: s.base, mods: 0, hold: v }))), h("span", { className: "help", textContent: t("holdHelp") })));
+    plain && h("div", { className: "f" }, h("h3", { textContent: t("hold") }), choose([["", t("holdNone")], ...MODS.map(([b, n]) => ["m" + b, n]), ...Array.from({ length: want.info.layers - 1 }, (_, l) => ["l" + (l + 1), layerName(l + 1)])], s.hold, (v) => set(join({ base: s.base, mods: 0, hold: v }))), h("span", { className: "help", textContent: t("holdHelp") })));
   const codes = group === "layers" ? layerCodes(want.info.layers) : group === "macros" ? Array.from({ length: want.info.macros }, (_, i) => 0x7700 + i) : GROUPS[group];
   return [left, card(h("p", { className: "help", textContent: t("dragHelp") }), h("div", { className: "tabs" }, [...Object.keys(GROUPS), "layers", "macros"].map((g) => h("button", { textContent: t("g_" + g), "aria-pressed": g === group, onclick() { group = g; draw(); } }))),
     h("div", { className: "pal" + (["chars", "numpad"].includes(group) ? "" : " wide") }, codes.map((x) => source(h("button", { textContent: label(x, t), "aria-pressed": x === c, onclick: () => set(x) }), { code: x, text: label(x, t) }))))];
 }
 function choose(options, value, change) {
   if (!options.some(([v]) => v === value)) options = [...options, [value, String(value)]];
-  const e = h("select", { onchange() { change(options[e.selectedIndex][0]); } }, options.map(([v, n]) => h("option", { textContent: n, selected: v === value }))); return e;
+  return h("div", { className: "row" }, options.map(([v, n]) => h("button", { className: "chip", textContent: n, "aria-pressed": v === value, onclick: () => { change(v); draw(); } })));
 }
 function macroPanel() {
   const used = h("p", { className: "help" });
@@ -225,7 +234,7 @@ function macroPanel() {
   };
   const areas = texts.map((x, i) => h("textarea", { value: x, rows: 1, spellcheck: false, "aria-label": "Macro " + (i + 1), oninput(e) { texts[i] = e.target.value; check(); } }));
   check();
-  return [card(h("p", { className: "help", textContent: t("macroHelp") }), h("p", { className: "help", textContent: t("macroUse") }), used, areas.map((a, i) => h("label", { className: "macro" }, h("span", { textContent: "Macro " + (i + 1) }), a)))];
+  return [card(h("p", { className: "help", textContent: t("macroHelp") }), h("p", { className: "help", textContent: t("macroUse") }), used, h("div", { className: "macros" }, areas.map((a, i) => h("label", { className: "macro" }, h("span", { textContent: "Macro " + (i + 1) }), a))))];
 }
 function slider(name, value, min, max, change) {
   const num = h("input", { type: "number", min, max, value, "aria-label": name }), range = h("input", { type: "range", min, max, value, "aria-label": name });
@@ -239,6 +248,15 @@ const SWATCHES = [[0, 255], [14, 255], [28, 255], [43, 255], [85, 255], [120, 25
 let pictures = [];                                                      // [canvas, effect or null for the chosen one]
 function picture(effect, width) { const c = h("canvas", { width, height: Math.round(width * HEIGHT) }); c.setAttribute("aria-hidden", "true"); pictures.push([c, effect]); return c; }
 const still = matchMedia("(prefers-reduced-motion: reduce)"); let painted = 0;
+const HERO = { effect: 6, color: [0, 255], speed: 110, brightness: 255 }; let shining = 0, shone = 0, shown = false;
+/** The light on the photo: the chosen effect on the light page, a rainbow while nothing is connected. */
+function shine(now) {
+  if (now === undefined) { if (!shining) shining = requestAnimationFrame(shine); return; }
+  shining = 0; if (document.hidden || want && section !== "light") return;
+  if (now - shone > 45) { shone = now; const l = want?.light ?? HERO; paint($("glow"), l, still.matches ? 5000 : now, l.effect, want ? .15 + .85 * l.brightness / 255 : 1, place, W); }
+  shining = requestAnimationFrame(shine);
+}
+document.addEventListener("visibilitychange", () => shine());
 function animate(now) {
   if (section !== "light" || !want || !pictures[0]?.[0].isConnected) { pictures = []; return; }
   if (now - painted > 60) {                                             // about 15 pictures a second
@@ -261,13 +279,13 @@ function lightPanel() {
       h("label", { className: "f" }, h("span", { textContent: t("hue") }), hue), h("label", { className: "f" }, h("span", { textContent: t("sat") }), sat), h("label", { className: "row" }, other, h("span", { textContent: t("custom") }))],
       slider(t("brightness"), l.brightness, 0, 255, (v) => live("light", "brightness", v)), l.effect !== 1 && slider(t("speed"), l.speed, 0, 255, (v) => live("light", "speed", v))),
     card(h("h2", { textContent: t("zones") }), ["keylight", "sidelight", "lightbar"].map(toggle))),
-  card(h("div", { className: "stage" }, picture(null, 900)), Object.entries(FX).map(([g, list]) => [h("h3", { textContent: t("fx_" + g) }), h("div", { className: "fxs" }, list.map(tile))]), h("p", { className: "help", textContent: t("previewNote") }))];
+  card(Object.entries(FX).map(([g, list]) => [h("h3", { textContent: t("fx_" + g) }), h("div", { className: "fxs" }, list.map(tile))]), h("p", { className: "help", textContent: t("previewNote") }))];
 }
 const toggle = (k) => h("label", { className: "sw" }, h("input", { type: "checkbox", checked: !!want.features[k], onchange(e) { live("features", k, +e.target.checked); draw(); } }), h("span", { textContent: t("f_" + k) }));
 function featurePanel() {
   const f = want.features;
   return [card(h("h2", { textContent: t("typing") }), toggle("autoshift"), !!f.autoshift && slider(t("f_autoshiftMs"), f.autoshiftMs, 80, 255, (v) => live("features", "autoshiftMs", v)),
-    toggle("socd"), !!f.socd && [h("label", { className: "f" }, h("span", { textContent: t("f_socdMode") }), choose([[0, t("socd0")], [1, t("socd1")]], f.socdMode, (v) => live("features", "socdMode", v))), ["socdAD", "socdWS", "socdLR", "socdUD"].map(toggle)], h("p", { className: "help", textContent: t("socdNote") })),
+    toggle("socd"), !!f.socd && [h("div", { className: "f" }, h("span", { textContent: t("f_socdMode") }), choose([[0, t("socd0")], [1, t("socd1")]], f.socdMode, (v) => live("features", "socdMode", v))), ["socdAD", "socdWS", "socdLR", "socdUD"].map(toggle)], h("p", { className: "help", textContent: t("socdNote") })),
   card(h("h2", { textContent: t("power") }), toggle("eco"), !!f.eco && slider(t("f_ecoMinutes"), f.ecoMinutes, 1, 10, (v) => live("features", "ecoMinutes", v)), h("p", { className: "help", textContent: t("batteryNote") }))];
 }
 
@@ -279,8 +297,7 @@ function firmwarePanel() {
 }
 
 // ---- start ------------------------------------------------------------------
-$("lang").append(...Object.entries(TEXT).map(([k, v]) => h("option", { value: k, textContent: v.lang, selected: k === lang }))); $("lang").onchange = (e) => { lang = e.target.value; draw(); };
-$("connect").onclick = () => want && !demo ? disconnect() : find(true); $("connect2").onclick = () => find(true); $("pick").onclick = () => pick(); $("bt").onclick = setup; $("bt2").onclick = () => { launch(); say("bt_open"); setup(); }; $("demo").onclick = () => { location.hash = "#/demo/" + section; }; $("save").onclick = save; $("discard").onclick = discard;
+$("connect").onclick = () => find(true); $("off").onclick = () => demo ? location.hash = "#/" + section : disconnect(); $("connect2").onclick = () => find(true); $("pick").onclick = () => pick(); $("bt").onclick = setup; $("bt2").onclick = () => { launch(); say("bt_open"); setup(); }; $("demo").onclick = () => { location.hash = "#/demo/" + section; }; $("save").onclick = save; $("discard").onclick = discard;
 addEventListener("beforeunload", (e) => { if (dirty() && !demo) e.preventDefault(); });
 // Fn keys on the keyboard change the lights too, so read again when the page comes back.
 document.addEventListener("visibilitychange", async () => {
@@ -289,7 +306,7 @@ document.addEventListener("visibilitychange", async () => {
 });
 if (navigator.hid) {
   navigator.hid.addEventListener("disconnect", (e) => { if (board?.device !== e.device) return; board = null; gone(); draw(); say("lost", true); });
-  navigator.hid.addEventListener("connect", (e) => { if (!board && !finding && isBoard(e.device) && !address().pretend) start(e.device, false); });
+  navigator.hid.addEventListener("connect", (e) => { if (!board && !finding && !off && isBoard(e.device) && !address().pretend) start(e.device, false); });
 } else say("nohid", true);
 setInterval(() => { if (board?.device.bluetooth) running(3000); }, 240000);   // the program ends when no page has used it for 15 minutes
 route(); if (!address().pretend) find(false);

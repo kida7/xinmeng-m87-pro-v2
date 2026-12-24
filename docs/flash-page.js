@@ -9,6 +9,7 @@ let lang = (navigator.language || "vi").startsWith("vi") ? "vi" : "en", busy = f
 const t = (k) => TEXT[lang][k] ?? k;
 const say = (key, warn = false) => { last = [key, warn]; $("result").textContent = key ? t(key) : ""; $("result").classList.toggle("warn", warn); };
 function draw() {
+  $("lang").replaceChildren(...Object.entries(TEXT).map(([k, v]) => { const b = Object.assign(document.createElement("button"), { textContent: k.toUpperCase(), title: v.lang, onclick() { lang = k; draw(); } }); b.setAttribute("aria-pressed", k === lang); return b; }));
   document.documentElement.lang = lang; for (const e of document.querySelectorAll("[data-t]")) e.textContent = t(e.dataset.t);
   $("go").textContent = t(waiting || air ? "fw_continue" : again ? "fw_same_go" : "fw_go"); $("result").classList.toggle("next", waiting || air); $("go").disabled = busy || !$("agree").checked || !navigator.hid; say(...last);
 }
@@ -87,7 +88,7 @@ async function go() {
   }
   busy = false; draw();
 }
-$("lang").append(...Object.entries(TEXT).map(([k, v]) => new Option(v.lang, k, false, k === lang))); $("lang").onchange = (e) => { lang = e.target.value; draw(); };
+
 $("agree").onchange = draw; $("go").onclick = go;
 addEventListener("beforeunload", (e) => { if (busy) e.preventDefault(); });
 if (!navigator.hid) last = ["nohid", true];
