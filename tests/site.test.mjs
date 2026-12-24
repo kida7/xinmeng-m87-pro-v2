@@ -141,3 +141,13 @@ test("over the receiver: update, go on after a break, keep out of trouble", asyn
   for (const [o, code] of [[{ battery: 1 }, "a_battery"], [{ battery: 2 }, "a_mode"], [{ version: [1, 2, 0] }, "a_old"]]) { const x = airKeyboard(DemoDevice, o); await assert.rejects((await go(x)).start(), { code }); assert.ok(x.running() && TEXT.vi[code] && TEXT.en[code]); }
   const bad = firmware.slice(); bad[0xf800] = 1; await assert.rejects(v.write(bad), { code: "f_file" });
 });
+
+test("the Bluetooth program: waited for, and started again when it has ended", async () => {
+  const { BluetoothDevice, arrives, running, SCHEME } = await import("../docs/bluetooth.js"); let up = false, wakes = 0; const seen = [];
+  const fetcher = async (url) => { seen.push(url); if (!up) throw new TypeError("Failed to fetch"); return { ok: true, status: 200, text: async () => "01000c" + "00".repeat(29) }; };
+  assert.equal(await running(50, fetcher), false); assert.equal(await arrives(30, { pause: 5, fetcher }), false);
+  setTimeout(() => { up = true; }, 20); assert.equal(await arrives(2000, { pause: 5, fetcher }), true); assert.match(seen.at(-1), /^http:\/\/127\.0\.0\.1:18087\/hello$/);
+  up = false; const d = new BluetoothDevice(fetcher, async () => { wakes++; return up = true; }), k = new Board(d); await k.open(); assert.equal((await k.ask([1]))[2], 12); assert.equal(wakes, 1);
+  up = false; d.wake = async () => false; await assert.rejects(k.ask([1]), { code: "bt_helper" });
+  const cmd = await (await import("node:fs/promises")).readFile(new URL("../docs/m87-bluetooth.cmd", import.meta.url), "utf8"); assert.ok(cmd.includes("Start-Process '" + SCHEME + "'")); assert.ok(!cmd.includes("%1\"")); assert.ok(!/[^\r]\n/.test(cmd));
+});

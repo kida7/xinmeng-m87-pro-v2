@@ -25,13 +25,17 @@ Với QMK v2.2.0 của qpneruy, trang chỉ cài đặt được qua dây.
 
 ## Cài đặt qua Bluetooth (Windows)
 
+Làm một lần:
+
 1. Bàn phím cần firmware v1.2.0 trở lên (nạp một lần bằng cáp) và đang nối Bluetooth với máy.
-2. Trên trang cài đặt bấm **Kết nối Bluetooth**, tải `m87-bluetooth.cmd`, mở nó và để cửa sổ đó mở.
-3. Bấm kết nối. Nếu Chrome hỏi quyền truy cập mạng nội bộ hoặc thiết bị trên máy này, chọn Cho phép.
+2. Trên trang cài đặt bấm **Lần đầu dùng Bluetooth**, tải `m87-bluetooth.cmd` và mở nó. Không cần quyền quản trị.
+3. Quay lại trang, trang tự kết nối. Nếu Chrome hỏi quyền truy cập ứng dụng trên thiết bị này hoặc mạng nội bộ, chọn Cho phép.
+
+Từ lần sau chỉ bấm **Kết nối**: trang tự thử dây, dongle, rồi Bluetooth, và tự mở chương trình. Khi Chrome hỏi mở M87 Pro V2 Bluetooth, tích Luôn cho phép để không bị hỏi lại.
 
 Bàn phím chạy pin tự ngủ sau vài phút không gõ: bấm một phím rồi thử lại. Lúc truyền, đèn Caps, Num, Scroll có thể nháy. Chậm hơn dây và dongle nhiều.
 
-Vì sao cần file riêng: qua Bluetooth bàn phím chỉ nhận được trạng thái đèn khóa, mà trang web không được điều khiển đèn đó. File không cài gì, không cần quyền quản trị, chỉ nghe trong máy (`127.0.0.1`) và chỉ nhận lệnh từ trang này.
+Vì sao cần file riêng: qua Bluetooth bàn phím chỉ nhận được trạng thái đèn khóa, mà trang web không được điều khiển đèn đó. File tự chép vào `%LOCALAPPDATA%\M87Bluetooth` và đăng ký địa chỉ `m87-bluetooth:` để trang gọi. Lúc chạy có một cửa sổ thu nhỏ; nó chỉ nghe trong máy (`127.0.0.1`), chỉ nhận lệnh từ trang này và tự đóng sau 15 phút không dùng. Gỡ trong Settings, Apps.
 
 ## Tình trạng
 
@@ -41,7 +45,7 @@ Mọi thứ mới thử trên **một** bàn phím.
 | --- | --- | --- |
 | Firmware v1.3.0 | Nạp, checksum khớp, gõ phím | Ngủ và thức khi chạy pin lâu, các lô hàng khác |
 | Cài đặt qua dây và dongle | Đọc, ghi, đọc lại, khôi phục trên bàn phím thật | |
-| Cài đặt qua Bluetooth | Đọc, ghi, đọc lại, khôi phục trên bàn phím thật; trang chạy trong Chromium qua cầu nối tới máy Windows; `m87-bluetooth.cmd` chạy không cần quyền quản trị | Chrome mở trực tiếp trên máy Windows đó |
+| Cài đặt qua Bluetooth | Đọc, ghi, đọc lại, khôi phục trên bàn phím thật; trang chạy trong Chromium qua cầu nối tới máy Windows; cài, mở từ địa chỉ, tự đóng và gỡ trên Windows; tự nhận dây, dongle, Bluetooth với bàn phím giả lập | Hộp thoại mở chương trình trong Chrome trên máy Windows đó |
 | Cập nhật qua dongle | Mã của trang ghi trọn firmware trên bàn phím thật qua cầu nối, ngắt ở giữa rồi nạp tiếp; cố ý treo và khởi động lại khi mới ghi một phần, cả hai lần bàn phím tự về chế độ nạp cáp | Bấm trực tiếp trong Chrome |
 | Win + X khi không dây | Kiểm thử mã | Đo trực tiếp trên Windows |
 | Nạp và cập nhật từ trang web | Mã nạp của trang chạy trên bàn phím thật qua cầu nối, đối chiếu khớp hai lần; giao diện với bàn phím giả lập | Bấm trực tiếp trong Chrome |

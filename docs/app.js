@@ -1,6 +1,6 @@
 import { Board, FILTER, DONGLE, isBoard, isDongle, copy, same, equal, KbError, PER_LAYER } from "./protocol.js";
 import { KEYS, GROUPS, MODS, layerCodes, split, join, isPlain, label, factory, macrosIn, macrosOut } from "./keys.js";
-import { BluetoothDevice } from "./bluetooth.js";
+import { BluetoothDevice, running, arrives, launch, denied } from "./bluetooth.js";
 import { TEXT } from "./i18n.js";
 import { GROUPS as FX, OWN_COLORS, HEIGHT, paint } from "./effects.js";
 import { DemoDevice } from "./demo.js";
@@ -11,7 +11,7 @@ const h = (tag, props = {}, ...kids) => { const e = document.createElement(tag);
 let lang = (navigator.language || "vi").startsWith("vi") ? "vi" : "en";
 const t = (key, n) => (TEXT[lang][key] ?? key).replace("{n}", n);
 
-let board = null, have = null, want = null, demo = false, busy = false, installed;   // installed: firmware version, null = older than 1.1.0, undefined = unknown
+let board = null, have = null, want = null, demo = false, busy = false, finding = false, installed;   // installed: firmware version, null = older than 1.1.0, undefined = unknown
 let section = "keys", layer = 0, chosen = KEYS[0].at, group = "chars", texts = [], macroError = null, message = ["", 0];
 
 const say = (key, warn) => { message = [key, warn]; $("status").textContent = key ? t(key) : ""; $("status").classList.toggle("warn", !!warn); };
@@ -19,7 +19,7 @@ const dirty = () => !!want && (!same(have, want) || have.light.brightness !== wa
 const fail = (e) => { console.error(e); say(e instanceof KbError && TEXT.en[e.code] ? e.code : "err_lost", true); };
 
 const readyText = () => demo ? "demoOn" : board.device.bluetooth ? "readyBt" : isDongle(board.device) ? "readyDongle" : "ready";
-const first = (list) => list.find((d) => isBoard(d) && !isDongle(d)) || list.find(isBoard);   // the cable is faster
+const boards = (list) => list.filter(isBoard).sort((a, b) => isDongle(a) - isDongle(b));   // the cable first, it is faster
 
 // ---- address ----------------------------------------------------------------
 // #/keys, #/keys/2 (layer), #/macros, #/light, #/features, #/firmware; #/demo/... is the same with the pretend keyboard.
@@ -40,8 +40,9 @@ const settle = () => { if (path() !== location.hash) history.replaceState(null, 
 addEventListener("hashchange", route);
 
 // ---- connection -------------------------------------------------------------
+/** Reads the keyboard and shows it. Returns what went wrong, or null. */
 async function start(device, isDemo) {
-  if (busy) return; busy = true; say(device.bluetooth ? "readingBt" : "reading"); lock();
+  if (busy) return null; let error = null; busy = true; say(device.bluetooth ? "readingBt" : "reading"); lock();
   const hint = device.bluetooth && setTimeout(() => say("bt_wait"), 4000); device.addEventListener("inputreport", () => { clearTimeout(hint); if (message[0] === "bt_wait") say("readingBt"); }, { once: true });
   try {
     if (board) await board.close().catch(() => {});
@@ -50,15 +51,48 @@ async function start(device, isDemo) {
     take(await board.readAll()); installed = demo ? FIRMWARE.version : await version(board).catch(() => undefined); say(readyText());
     $("welcome").hidden = true; $("app").hidden = false;
     layer = Math.min(layer, want.info.layers - 1); settle();
-  } catch (e) { board?.close().catch(() => {}); board = null; gone(); fail(e.code === "err_silent" && isDongle(device) ? new KbError("err_dongle") : e); }
+  } catch (e) { board?.close().catch(() => {}); board = null; gone(); fail(error = e.code === "err_silent" && isDongle(device) ? new KbError("err_dongle") : e); }
   clearTimeout(hint);
-  busy = false; draw();
+  busy = false; draw(); return error;
 }
 function take(state) { have = state; want = copy(state); texts = macrosOut(state.macros, state.info.macros); macroError = null; }
 function gone() { have = want = null; $("welcome").hidden = false; $("app").hidden = true; }
-async function connect() {
-  let list; try { list = await navigator.hid.requestDevice({ filters: [FILTER, DONGLE] }); } catch { return; }
-  const d = first(list); if (d) start(d, false); else if (!board) say("needCable", true);
+// Whether the Bluetooth program is installed cannot be asked, so the browser remembers having seen it. Only this is stored, no settings.
+const SEEN = "m87-bluetooth", program = { get seen() { try { return !!localStorage[SEEN]; } catch { return false; } }, set seen(v) { try { v ? localStorage[SEEN] = 1 : delete localStorage[SEEN]; } catch { /* storage is off */ } } };
+const wake = () => { launch(); return arrives(12000); };
+const overBluetooth = () => { program.seen = true; return start(new BluetoothDevice(undefined, wake), false); };
+async function bluetooth(click) {
+  say("bt_look");
+  if (!await running(click ? 400 : 1500)) {   // short: Chrome starts a program only soon after a click
+    if (!click) return new KbError("bt_helper");
+    launch(); say("bt_open"); if (!await arrives(15000)) { program.seen = false; return new KbError(await denied() ? "bt_denied" : "bt_helper"); }
+  }
+  return overBluetooth();
+}
+/** Finds out by itself how the keyboard is connected: cable, dongle, Bluetooth. click: started by the user, so the browser may be asked to show something. */
+async function find(click) {
+  if (busy || finding) return; finding = true; $("pick").hidden = true; let error = null;
+  try {
+    for (const d of boards(await navigator.hid?.getDevices() ?? [])) if (!(error = await start(d, false))) return;
+    if (program.seen) { const e = await bluetooth(click); if (!e) return; error ??= e; }
+    if (error && (click || !["bt_helper", "bt_none"].includes(error.code))) fail(error); else say(navigator.hid ? "" : "nohid", !navigator.hid);
+    if (!click) return;
+    if (error?.code === "bt_helper" || error?.code === "bt_denied") return setup();
+    if (navigator.hid && (!error || error.code === "bt_none") && navigator.userActivation?.isActive !== false) return await pick(error);
+    $("pick").hidden = !navigator.hid;
+  } finally { finding = false; draw(); }
+}
+/** The browser's own list, needed once for each cable or dongle. */
+async function pick(error) {
+  let list; try { list = await navigator.hid.requestDevice({ filters: [FILTER, DONGLE] }); } catch { $("pick").hidden = false; return; }
+  const d = boards(list)[0]; if (d) return start(d, false); $("pick").hidden = false; if (!want) error ? fail(error) : say("needCable", true);
+}
+/** Shows how to install the Bluetooth program and connects as soon as it runs. */
+let watching = false;
+async function setup() {
+  $("bthelp").hidden = false; if (watching) return; watching = true;
+  const over = () => !!want || $("bthelp").hidden, found = await arrives(1800000, { each: 60000, pause: 1500, stop: over }); watching = false;
+  if (found && !over() && !busy && !finding) overBluetooth();
 }
 async function disconnect() {
   if (busy || dirty() && !confirm(t("leave"))) return;
@@ -130,7 +164,7 @@ function dropOnKey(at, what) {
 }
 
 // ---- drawing ----------------------------------------------------------------
-function lock() { for (const id of ["save", "discard", "connect", "connect2", "demo", "bt", "bt2"]) $(id).disabled = busy || (id.startsWith("connect") && !navigator.hid); $("app").inert = busy; }
+function lock() { for (const id of ["save", "discard", "connect", "connect2", "demo", "bt", "bt2", "pick"]) $(id).disabled = busy || finding || (id.startsWith("connect") && !navigator.hid && !program.seen); $("app").inert = busy; }
 function bar() { const on = dirty(); $("savebar").hidden = !on; $("save").disabled = busy || !!macroError; if (on) $("note").textContent = t(same(have, { ...want, light: have.light, features: have.features }) && !macroError ? "preview" : "unsaved"); }
 function draw() {
   document.documentElement.lang = lang;
@@ -246,7 +280,7 @@ function firmwarePanel() {
 
 // ---- start ------------------------------------------------------------------
 $("lang").append(...Object.entries(TEXT).map(([k, v]) => h("option", { value: k, textContent: v.lang, selected: k === lang }))); $("lang").onchange = (e) => { lang = e.target.value; draw(); };
-$("connect").onclick = () => want && !demo ? disconnect() : connect(); $("connect2").onclick = connect; $("bt").onclick = $("bt2").onclick = () => { $("bthelp").hidden = false; start(new BluetoothDevice(), false); }; $("demo").onclick = () => { location.hash = "#/demo/" + section; }; $("save").onclick = save; $("discard").onclick = discard;
+$("connect").onclick = () => want && !demo ? disconnect() : find(true); $("connect2").onclick = () => find(true); $("pick").onclick = () => pick(); $("bt").onclick = setup; $("bt2").onclick = () => { launch(); say("bt_open"); setup(); }; $("demo").onclick = () => { location.hash = "#/demo/" + section; }; $("save").onclick = save; $("discard").onclick = discard;
 addEventListener("beforeunload", (e) => { if (dirty() && !demo) e.preventDefault(); });
 // Fn keys on the keyboard change the lights too, so read again when the page comes back.
 document.addEventListener("visibilitychange", async () => {
@@ -255,7 +289,7 @@ document.addEventListener("visibilitychange", async () => {
 });
 if (navigator.hid) {
   navigator.hid.addEventListener("disconnect", (e) => { if (board?.device !== e.device) return; board = null; gone(); draw(); say("lost", true); });
-  navigator.hid.addEventListener("connect", (e) => { if (!board && isBoard(e.device) && !address().pretend) start(e.device, false); });
-  navigator.hid.getDevices().then((l) => { const d = first(l); if (d && !address().pretend) start(d, false); });
+  navigator.hid.addEventListener("connect", (e) => { if (!board && !finding && isBoard(e.device) && !address().pretend) start(e.device, false); });
 } else say("nohid", true);
-route();
+setInterval(() => { if (board?.device.bluetooth) running(3000); }, 240000);   // the program ends when no page has used it for 15 minutes
+route(); if (!address().pretend) find(false);

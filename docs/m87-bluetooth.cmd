@@ -1,12 +1,22 @@
 @echo off
-rem Lets the settings page reach an M87 Pro V2 that is connected by Bluetooth. Keep this window open while you change settings.
-rem It installs nothing, needs no administrator rights, and listens only on this computer (127.0.0.1:18087).
+rem Lets the settings page reach an M87 Pro V2 connected by Bluetooth. Open it once to install it, afterwards the page starts it.
+rem For this Windows account only, no administrator rights: it copies itself to %LOCALAPPDATA%\M87Bluetooth and registers the address
+rem m87-bluetooth: for the page. While it runs there is a minimized window. It listens only on this computer (127.0.0.1:18087)
+rem and ends by itself after 15 minutes without the page. Remove it in Windows Settings, Apps.
 rem How it works: notes/findings.md in https://github.com/kida7/xinmeng-m87-pro-v2
 title M87 Pro V2 - Bluetooth
+if "%~1"=="uninstall" goto uninstall
 set "SELF=%~f0"
+set "M87_DO=install"
+if "%~1"=="run" set "M87_DO=run"
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=[IO.File]::ReadAllText($env:SELF); iex $s.Substring($s.IndexOf('#POWER'+'SHELL#'))"
-if not defined M87_NO_PAUSE pause
-exit /b
+if not "%~1"=="run" if not defined M87_NO_PAUSE pause
+exit
+:uninstall
+reg delete HKCU\Software\Classes\m87-bluetooth /f >nul 2>&1
+reg delete HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\M87Bluetooth /f >nul 2>&1
+cd /d "%TEMP%"
+(goto) 2>nul & del "%LOCALAPPDATA%\M87Bluetooth\m87-bluetooth.cmd" & rmdir "%LOCALAPPDATA%\M87Bluetooth"
 #POWERSHELL#
 $code = @'
 using System; using System.Collections.Generic; using System.IO; using System.Net; using System.Net.Sockets; using System.Runtime.InteropServices; using System.Text; using System.Threading; using Microsoft.Win32.SafeHandles;
@@ -118,22 +128,25 @@ public static class M87 {
       var s = new byte[len]; Array.Copy(q, s, len); Talk(s, 5).CopyTo(o, 0); return o;
     }
   }
-  static void Idle() { while (true) { Thread.Sleep(100); if (dirty && (DateTime.UtcNow - lastUse).TotalMilliseconds > 400 && Monitor.TryEnter(gate)) try { if (dirty && leds != null) Restore(); } catch (Fail) { } finally { Monitor.Exit(gate); } } }
+  static DateTime lastCall = DateTime.UtcNow;
+  static void Idle() { while (true) { Thread.Sleep(100); if (dirty && (DateTime.UtcNow - lastUse).TotalMilliseconds > 400 && Monitor.TryEnter(gate)) try { if (dirty && leds != null) Restore(); } catch (Fail) { } finally { Monitor.Exit(gate); }
+    if (!dirty && (DateTime.UtcNow - lastCall).TotalMinutes > 15) Environment.Exit(0); } }
 
   public const int PORT = 18087;
-  public static void Serve(string extra) {
+  public static void Serve() {
     var l = new TcpListener(IPAddress.Loopback, PORT); l.ExclusiveAddressUse = true; l.Start(); var i = new Thread(Idle); i.IsBackground = true; i.Start();
-    while (true) { var c = l.AcceptTcpClient(); ThreadPool.QueueUserWorkItem(delegate { try { using (c) One(c, extra); } catch {} }); }
+    while (true) { var c = l.AcceptTcpClient(); ThreadPool.QueueUserWorkItem(delegate { try { using (c) One(c); } catch {} }); }
   }
-  static void One(TcpClient c, string extra) {
+  static void One(TcpClient c) {
     c.ReceiveTimeout = 5000; var s = c.GetStream(); var h = new StringBuilder(); int b;
     while (h.Length < 8192 && (b = s.ReadByte()) >= 0) { h.Append((char)b); if (b == '\n' && h.ToString().EndsWith("\r\n\r\n")) break; }
     string[] lines = h.ToString().Split(new[] { "\r\n" }, StringSplitOptions.None); string origin = "", host = ""; int size = 0;
     foreach (string x in lines) { int j = x.IndexOf(':'); if (j < 0) continue; string n = x.Substring(0, j).ToLowerInvariant(), v = x.Substring(j + 1).Trim(); if (n == "origin") origin = v; if (n == "host") host = v; if (n == "content-length") int.TryParse(v, out size); }
     // Only the settings page may talk to the keyboard, whatever else is open in the browser.
-    bool ok = host == "127.0.0.1:" + PORT && (origin == "https://kida7.github.io" || (extra != null && origin == extra));
+    bool ok = host == "127.0.0.1:" + PORT && origin == "https://kida7.github.io"; if (ok) lastCall = DateTime.UtcNow;
     string status = "403 Forbidden", body = "";
     if (ok && lines[0].StartsWith("OPTIONS ")) status = "204 No Content";
+    else if (ok && lines[0].StartsWith("GET /hello ")) { status = "200 OK"; body = "M87 1"; }
     else if (ok && lines[0].StartsWith("POST /ask ") && size == 64) {
       var t = new byte[64]; int a = 0, r; while (a < 64 && (r = s.Read(t, a, 64 - a)) > 0) a += r;
       try { var q = new byte[32]; for (int j = 0; j < 32; j++) q[j] = Convert.ToByte(Encoding.ASCII.GetString(t, j * 2, 2), 16); body = BitConverter.ToString(Ask(q)).Replace("-", ""); status = "200 OK"; }
@@ -146,8 +159,24 @@ public static class M87 {
   }
 }
 '@
-try { Add-Type -TypeDefinition $code -Language CSharp } catch { Write-Host $_; return }
-Write-Host 'M87 Pro V2 - Bluetooth'
-Write-Host 'San sang. De cua so nay mo, quay lai trang cai dat va bam "Bluetooth". Dong cua so khi xong.'
-Write-Host 'Ready. Keep this window open, go back to the settings page and press "Bluetooth". Close it when you are done.'
-try { [M87]::Serve($env:M87_ORIGIN) } catch { Write-Host "Port $([M87]::PORT): $($_.Exception.InnerException.Message)" }
+$ErrorActionPreference = 'Stop'
+if ($env:M87_DO -eq 'run') {
+  Write-Host 'M87 Pro V2 - Bluetooth. Tu dong sau 15 phut khong dung / Closes by itself after 15 minutes without use.'
+  try { Add-Type -TypeDefinition $code -Language CSharp; [M87]::Serve() } catch { }   # started twice: the port is taken and this one ends
+  return
+}
+try {
+  $dir = Join-Path $env:LOCALAPPDATA 'M87Bluetooth'; $file = Join-Path $dir 'm87-bluetooth.cmd'; $name = 'M87 Pro V2 Bluetooth'
+  [void](New-Item -ItemType Directory -Force $dir); if ($env:SELF -ne $file) { Copy-Item -Force $env:SELF $file }
+  # Nothing from the address is passed on, so a page can start this and nothing more.
+  $run = "`"$env:SystemRoot\System32\cmd.exe`" /d /c start `"M87 Pro V2 - Bluetooth`" /min `"$env:SystemRoot\System32\cmd.exe`" /d /c call `"$file`" run"
+  $k = 'HKCU:\Software\Classes\m87-bluetooth'; [void](New-Item -Force "$k\shell\open\command"); [void](New-Item -Force "$k\Application")
+  Set-ItemProperty $k '(default)' "URL:$name"; Set-ItemProperty $k 'URL Protocol' ''; Set-ItemProperty "$k\Application" ApplicationName $name; Set-ItemProperty "$k\shell\open" FriendlyAppName $name
+  Set-ItemProperty "$k\shell\open\command" '(default)' $run
+  $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\M87Bluetooth'; [void](New-Item -Force $k)
+  Set-ItemProperty $k DisplayName $name; Set-ItemProperty $k Publisher 'kida7/xinmeng-m87-pro-v2'; Set-ItemProperty $k DisplayVersion '1'
+  Set-ItemProperty $k UninstallString "`"$env:SystemRoot\System32\cmd.exe`" /d /c call `"$file`" uninstall"; Set-ItemProperty $k NoModify 1 -Type DWord; Set-ItemProperty $k NoRepair 1 -Type DWord
+  Start-Process 'm87-bluetooth:start'
+  Write-Host 'Da cai xong. Quay lai trang cai dat, trang se tu ket noi. Tu lan sau chi can bam "Ket noi".'
+  Write-Host 'Installed. Go back to the settings page, it connects by itself. From now on just press "Connect".'
+} catch { Write-Host "Khong cai duoc / Could not install: $($_.Exception.Message)" }

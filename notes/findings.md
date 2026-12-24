@@ -42,3 +42,9 @@ Tham khảo: qpneruy/AttackShark-M87-QMK (GPL-2.0+), SonixQMK/SonixFlasherC, igo
 - Vì vậy firmware v1.3.0 chép một chương trình 1,5 KB vào RAM để tự ghi lại flash: xóa dấu ở `0xFFFC` trước, ghi từng nhóm 1 KB có CRC32, đối chiếu CRC32 toàn bộ rồi mới đặt lại dấu. Vùng cài đặt (`0xF7C0` đến `0xFFBF`) không bị ghi.
 - Lệnh đi trong gói raw HID 32 byte qua dongle: `0B 4D 38 37 03` để bắt đầu, sau đó `F0` hỏi trạng thái, `F1` gửi dữ liệu, `F2` ghi, `F3` CRC, `F4` đặt dấu, `F5` khởi động lại.
 - Watchdog với `TC = 0x3F`, chia 32: khởi động lại sau khoảng 8 giây.
+
+## Chương trình Bluetooth trên Windows
+
+- Trang mở nó qua địa chỉ `m87-bluetooth:start` (`HKCU\Software\Classes`). Lệnh đăng ký không nhận gì từ địa chỉ, nên trang web chỉ mở được nó chứ không truyền được tham số. `GET /hello` cho biết nó đang chạy.
+- Trình duyệt không cho biết chương trình đã cài hay chưa, nên trang ghi nhớ đã từng thấy nó (`localStorage`, không chứa cài đặt).
+- Bản biên dịch thành `.exe` ngay trên máy bị Symantec chặn (`Heur.AdvML.D`), kể cả một file rỗng, vì file không có chữ ký. Bản `.cmd` không bị chặn trên máy đã thử (2026-12-24).
