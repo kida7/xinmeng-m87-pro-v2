@@ -88,6 +88,11 @@ test("writes the firmware and restarts, with and without a report number", async
     assert.deepEqual(d.flash, firmware); assert.equal(seen.at(-1), 1); assert.ok(d.restarted);
   }
 });
+test("an interrupted write is finished first, then written again from the start", async () => {
+  const d = new DemoBoot(); await new Bootloader(d, 0).ask(3, 0, 0, 0, 0); await new Bootloader(d, 0).ask(5, 0, 0, 0, 0, 0, 4, 0, 0);
+  for (let i = 0; i < 200; i++) await d.sendFeatureReport(0, firmware.subarray(i * 64, i * 64 + 64));
+  await new Bootloader(d, 0).write(firmware); assert.deepEqual(d.flash, firmware); assert.equal(d.writes, 2048);
+});
 test("another chip is refused before anything is written, a lost block is noticed", async () => {
   const other = new DemoBoot({ chip: 4 }); await assert.rejects(new Bootloader(other, 0).write(firmware), { code: "f_chip" }); assert.equal(other.writes, 0);
   await assert.rejects(new Bootloader(new DemoBoot({ lose: 40 }), 0).write(firmware), { code: "f_verify" });

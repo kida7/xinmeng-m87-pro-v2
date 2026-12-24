@@ -52,16 +52,21 @@ export class Bootloader {
       let v; try { v = await this.device.receiveFeatureReport(0); } catch (e) { error = e; await wait(100); continue; }
       let b = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
       if (b.length === SIZE + 1 && b[0] === 0) b = b.subarray(1);        // some systems put the report number first
-      if (b[0] !== cmd || b[1] !== 0xaa || b[2] !== 0x55) throw new FlashError("f_answer", [...b.slice(0, 8)].join(" "));
+      if (b[0] !== cmd || b[1] !== 0xaa || b[2] !== 0x55) throw Object.assign(new FlashError("f_answer", [...b.slice(0, 8)].join(" ")), { got: b[0] });
       if (b.subarray(4, 8).some((x) => x !== 0xfa)) throw new FlashError("f_refused", [...b.slice(0, 8)].join(" "));
       return b.slice();
     }
     throw new FlashError("f_silent", error?.message);
   }
   async ask(cmd, ...rest) { await this.send([cmd, 0xaa, 0x55, 0, ...rest]); return this.answer(cmd); }
+  /** After an interrupted write every report still counts as data, until the announced number has come. Fill it up; the real write follows. */
+  async #unstick() {
+    for (let n = 0; n < FIRMWARE.size / SIZE + 8; n++) try { return await this.ask(VERSION); } catch (e) { if (e.got !== PROGRAM) throw e; }
+    throw new FlashError("f_answer", "stuck");
+  }
   /** Only the chip this firmware was made for is accepted. */
   async info() {
-    const b = await this.ask(VERSION), level = { 0x0000: 0, 0xffff: 0, 0x5a5a: 1, 0xa5a5: 2, 0x55aa: 3 }[b[14] | b[15] << 8];
+    const b = await this.ask(VERSION).catch((e) => { if (e.got === PROGRAM) return this.#unstick(); throw e; }), level = { 0x0000: 0, 0xffff: 0, 0x5a5a: 1, 0xa5a5: 2, 0x55aa: 3 }[b[14] | b[15] << 8];
     if (b[8] !== 32 || b[9] !== 3) throw new FlashError("f_chip", `${b[8]}.${b[9]}.${b[11]}`);
     if (level === undefined) throw new FlashError("f_chip", "security");
     return { chip: "SN32F24XB", level };
