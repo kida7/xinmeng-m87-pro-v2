@@ -23,6 +23,33 @@ Trang cần firmware QMK. Firmware gốc không có cách đọc bảng phím n�
 
 Với QMK v2.2.0 của qpneruy, trang chỉ cài đặt được qua dây.
 
+## So với firmware gốc
+
+Phần cứng giữ nguyên, chỉ thay firmware. **Chưa rõ** nghĩa là chúng tôi chưa kiểm tra được trên firmware gốc, không có nghĩa là không có.
+
+| Tính năng | Firmware gốc | Firmware ở đây (v1.3.0) |
+| --- | --- | --- |
+| Dây USB, dongle 2.4G, Bluetooth | Có [1]; Bluetooth 3 máy [2] | Có, Bluetooth 3 máy |
+| Chỉnh cài đặt bằng | Phần mềm của hãng, phải cài [2] | Trang web, chạy trong Chrome hoặc Edge |
+| Đọc lại cài đặt từ bàn phím | Chưa tìm thấy lệnh đọc bảng phím | Có: phím, macro, đèn, tính năng |
+| Chỉnh cài đặt không cần dây | Qua dongle, không qua Bluetooth [2] | Qua dongle; qua Bluetooth trên Windows (cài thêm một file nhỏ) |
+| VIA | Không trả lời lệnh VIA (đã thử qua dongle) | Có |
+| Gán phím | Có [2] | 4 lớp, phím bấm kèm, việc riêng khi giữ phím |
+| Macro | Có [2], số lượng chưa rõ | 16 macro, dùng chung 167 byte |
+| Đèn | RGB [1], số hiệu ứng chưa rõ | 25 hiệu ứng; bật tắt riêng đèn phím, hai dải bên, thanh logo |
+| Snap Tap (SOCD) | Chưa rõ | Có, chọn cặp phím và cách xử lý |
+| Auto Shift | Chưa rõ | Có |
+| Tự tắt đèn khi dùng không dây | Chưa rõ | Có, chỉnh được 1 đến 10 phút |
+| Xem mức pin | Chưa rõ | `Fn + Alt`, hiện trên hàng số |
+| Cập nhật firmware | Chưa rõ | Từ trang web, qua dây hoặc dongle |
+| Mã nguồn | Không thấy công bố | GPL, gửi khi có yêu cầu |
+
+**Mất gì khi đổi:** firmware gốc bị xóa và chưa có bản sao để quay về; phần mềm của hãng không còn dùng được với bàn phím; thời gian dùng pin chưa đo nên chưa biết hơn hay kém.
+
+[1] Theo [trang bán M87 Pro V2](https://assets-cdn.vtenh.com/en/products/m87-pro-v2-attack-shark-keyboard).
+
+[2] Theo hướng dẫn do bên thứ ba đăng cho **M87 Pro**, không phải V2 ([1](https://manuals.plus/ae/1005006862336046), [2](https://manuals.plus/ae/1005007072205404)). Bản V2 có thể khác; chúng tôi chưa tự kiểm tra. Biết rõ hơn thì mở một issue.
+
 ## Cài đặt qua Bluetooth (Windows)
 
 Làm một lần:
