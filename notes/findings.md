@@ -31,3 +31,14 @@ Tham khảo: qpneruy/AttackShark-M87-QMK (GPL-2.0+), SonixQMK/SonixFlasherC, igo
 - **Lên:** mã consumer không ai dùng: `7F00|thẻ` mở đầu, rồi `8000|đảo<<14|14 bit` chứa `<dài><dữ liệu><CRC16>`, cuối cùng `0000`. Chờ CH582F xác nhận giữa hai gói.
 - `B0 <lệnh> <cao> <thấp> <số byte>` đọc cả khối thay vì từng gói 28 byte.
 - Nạp SN32: bộ nạp trong ROM chỉ dùng USB.
+
+## Cập nhật firmware qua dongle
+
+Đo ngày 2026-12-24 trên một bàn phím.
+
+- Khi vừa có điện, ROM khởi động (`0x1FFF0000`, đọc được từ ứng dụng) chạy trước. Nó chỉ chạy ứng dụng khi chân BOOT ở mức cao và từ tại `0xFFFC` là `0xAAAA5555`; nếu không thì ở lại bộ nạp USB `0C45:7040`.
+- Để chạy ứng dụng, ROM đặt `SYS0.IVTM` (`0x40060024`) thành 1 rồi khởi động lại bằng phần mềm. Giá trị này còn nguyên sau khi khởi động lại, nên từ đó chip vào thẳng ứng dụng và bỏ qua ROM, kể cả khi ứng dụng mới ghi được một phần. Muốn quay về ROM thì ghi `0xA5A50000` vào `IVTM` trước, hoặc ngắt điện hẳn. Bàn phím có pin nên rút cáp là chưa đủ: rút cáp, gạt công tắc về nấc có dây, đợi rồi cắm lại.
+- Khi `IVTM` là 0, ROM che flash ở địa chỉ thấp, nên chương trình cập nhật chỉ đổi sang 1 trong lúc đọc.
+- Vì vậy firmware v1.3.0 chép một chương trình 1,5 KB vào RAM để tự ghi lại flash: xóa dấu ở `0xFFFC` trước, ghi từng nhóm 1 KB có CRC32, đối chiếu CRC32 toàn bộ rồi mới đặt lại dấu. Vùng cài đặt (`0xF7C0` đến `0xFFBF`) không bị ghi.
+- Lệnh đi trong gói raw HID 32 byte qua dongle: `0B 4D 38 37 03` để bắt đầu, sau đó `F0` hỏi trạng thái, `F1` gửi dữ liệu, `F2` ghi, `F3` CRC, `F4` đặt dấu, `F5` khởi động lại.
+- Watchdog với `TC = 0x3F`, chia 32: khởi động lại sau khoảng 8 giây.

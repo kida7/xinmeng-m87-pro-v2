@@ -130,3 +130,14 @@ test("a send that never ends is given up, so the page cannot hang", async () => 
     await k.open(); await assert.rejects(k.info(), { code }); assert.ok(TEXT.vi[code] && TEXT.en[code]);
   }
 });
+
+test("over the receiver: update, go on after a break, keep out of trouble", async () => {
+  const { AirUpdate, crc32 } = await import("../docs/air.js"), { airKeyboard } = await import("./air-keyboard.js"); assert.equal(crc32(new TextEncoder().encode("123456789")), 0xcbf43926);
+  const go = async (k, o) => { const b = new Board(k, { timeout: 15, tries: 3 }); await b.open(); return new AirUpdate(b, { patience: 200, slow: 50, ...o }); };
+  let end = 0xf7c0; while (!firmware[end - 1]) end--; const right = (k) => k.intact() && Buffer.from(k.flash.subarray(0, end)).equals(Buffer.from(firmware.subarray(0, end)));
+  let n = 0; const k = airKeyboard(DemoDevice, { lose: () => ++n % 41 === 0 }), u = await go(k); assert.equal(await u.state(50), null); await u.start(); assert.deepEqual(await u.state(50), { intact: true }); await u.write(firmware); await u.restart(); assert.ok(right(k) && k.running());
+  const c = airKeyboard(DemoDevice), v = await go(c); await v.start(); await assert.rejects(v.write(firmware, (p) => { if (p > .5) c.silent = true; }), { code: "err_silent" }); assert.ok(!c.intact());
+  c.silent = false; const before = c.writes; assert.deepEqual(await v.state(50), { intact: false }); await v.start(); await v.write(firmware); assert.ok(right(c)); assert.ok(c.writes < before * 2.1);
+  for (const [o, code] of [[{ battery: 1 }, "a_battery"], [{ battery: 2 }, "a_mode"], [{ version: [1, 2, 0] }, "a_old"]]) { const x = airKeyboard(DemoDevice, o); await assert.rejects((await go(x)).start(), { code }); assert.ok(x.running() && TEXT.vi[code] && TEXT.en[code]); }
+  const bad = firmware.slice(); bad[0xf800] = 1; await assert.rejects(v.write(bad), { code: "f_file" });
+});

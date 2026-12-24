@@ -15,11 +15,13 @@ Kéo thả: chức năng lên phím, phím sang phím để đổi chỗ, Ctrl/S
 
 Trang cần firmware QMK. Firmware gốc không có cách đọc bảng phím nào mà chúng tôi biết.
 
-| Kết nối | Firmware ở đây | QMK v2.2.0 của qpneruy |
+| Kết nối | Cài đặt | Cập nhật firmware |
 | --- | --- | --- |
 | Dây USB | Có | Có |
-| Dongle 2.4G | Có | Không |
+| Dongle 2.4G | Có | Có, từ v1.3.0 |
 | Bluetooth | Có, từ v1.2.0, trên Windows (xem bên dưới) | Không |
+
+Với QMK v2.2.0 của qpneruy, trang chỉ cài đặt được qua dây.
 
 ## Cài đặt qua Bluetooth (Windows)
 
@@ -37,9 +39,10 @@ Mọi thứ mới thử trên **một** bàn phím.
 
 | Phần | Đã kiểm tra | Chưa kiểm tra |
 | --- | --- | --- |
-| Firmware v1.2.0 | Nạp, checksum khớp, gõ phím | Ngủ và thức khi chạy pin lâu, các lô hàng khác |
+| Firmware v1.3.0 | Nạp, checksum khớp, gõ phím | Ngủ và thức khi chạy pin lâu, các lô hàng khác |
 | Cài đặt qua dây và dongle | Đọc, ghi, đọc lại, khôi phục trên bàn phím thật | |
 | Cài đặt qua Bluetooth | Đọc, ghi, đọc lại, khôi phục trên bàn phím thật; trang chạy trong Chromium qua cầu nối tới máy Windows; `m87-bluetooth.cmd` chạy không cần quyền quản trị | Chrome mở trực tiếp trên máy Windows đó |
+| Cập nhật qua dongle | Mã của trang ghi trọn firmware trên bàn phím thật qua cầu nối, ngắt ở giữa rồi nạp tiếp; cố ý treo và khởi động lại khi mới ghi một phần, cả hai lần bàn phím tự về chế độ nạp cáp | Bấm trực tiếp trong Chrome |
 | Win + X khi không dây | Kiểm thử mã | Đo trực tiếp trên Windows |
 | Nạp và cập nhật từ trang web | Mã nạp của trang chạy trên bàn phím thật qua cầu nối, đối chiếu khớp hai lần; giao diện với bàn phím giả lập | Bấm trực tiếp trong Chrome |
 | Vào chế độ nạp từ firmware gốc | Đã làm được trên bàn phím thật bằng bản đầu của script | `m87-bootloader.cmd` và bản script rút gọn |
@@ -54,17 +57,23 @@ Cắm dây USB, gạt công tắc về chế độ có dây, mở **[trang nạp
 - **QMK cũ hơn:** bấm `Fn + Esc` khi trang yêu cầu.
 - **Phím zin:** chạy `m87-bootloader.cmd` do trang đưa (Windows, một lần duy nhất). File cần [usbipd-win](https://github.com/dorssel/usbipd-win) và sẽ hỏi trước khi cài.
 
-Lỡ vào chế độ nạp mà chưa ghi gì thì rút dây cắm lại. Không nạp được qua dongle hay Bluetooth: bộ nạp nằm trong ROM của chip và chỉ nói chuyện qua USB.
+Lỡ vào chế độ nạp mà chưa ghi gì thì rút dây cắm lại. Trang giữ lại cài đặt và ghi trả sau khi nạp, trừ lần đầu trên phím zin.
+
+### Cập nhật qua dongle 2.4G
+
+Bàn phím đã có v1.3.0 trở lên thì cập nhật được không cần cáp: gạt công tắc về 2.4G, mở trang nạp, bấm nút và chọn 2.4G Dongle. Trong lúc nạp bàn phím không gõ được.
+
+Lỡ mất sóng hay đóng trang: mở lại trang và nạp tiếp chỗ dở. Lỡ hết pin hoặc không nạp tiếp được: rút cáp, gạt công tắc về chế độ có dây, đợi 30 giây, cắm cáp lại rồi nạp bằng cáp. Bàn phím chỉ đánh dấu firmware mới là dùng được sau khi đối chiếu toàn bộ; chưa có dấu đó thì chip tự vào chế độ nạp qua cáp. Không cập nhật được qua Bluetooth.
 
 Vì sao phím zin cần file riêng: lệnh phải gửi tới giao diện USB số 0, mà trình duyệt và Windows đều giữ giao diện đó cho bàn phím. Chi tiết ở [notes/findings.md](notes/findings.md).
 
 <details><summary>Cách khác: nạp bằng dòng lệnh</summary>
 
-Cần Python 3, usbipd-win và [SonixFlasherC](https://github.com/SonixQMK/SonixFlasherC/releases). Tải `m87-pro-v2-v1.2.0.bin` và `enter_bootloader.py` ở [trang phát hành](https://github.com/kida7/xinmeng-m87-pro-v2/releases/latest).
+Cần Python 3, usbipd-win và [SonixFlasherC](https://github.com/SonixQMK/SonixFlasherC/releases). Tải `m87-pro-v2-v1.3.0.bin` và `enter_bootloader.py` ở [trang phát hành](https://github.com/kida7/xinmeng-m87-pro-v2/releases/latest).
 
 1. Trong cửa sổ lệnh quyền quản trị: `python enter_bootloader.py`. Bàn phím hiện thành `0C45:7040`.
 2. `sonixflasher -v 0c45/7040 -i`. **Chỉ đi tiếp nếu là SN32F24XB, 64 KB.**
-3. `sonixflasher -v 0c45/7040 -f m87-pro-v2-v1.2.0.bin`. Không rút dây cho tới khi báo xong.
+3. `sonixflasher -v 0c45/7040 -f m87-pro-v2-v1.3.0.bin`. Không rút dây cho tới khi báo xong.
 </details>
 
 ## Firmware
